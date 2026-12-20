@@ -5,6 +5,7 @@ import {
   DEFAULT_APPEARANCE,
   FontFamilyId,
   FontWeightValue,
+  TabIconId,
   ThemePresetId,
   TimestampPosition,
 } from '../types/note';
@@ -199,6 +200,28 @@ const VALID_THEME_IDS = new Set<ThemePresetId>([
   'custom',
 ]);
 const VALID_SHADOWS = new Set<CardShadowStyle>(['none', 'soft', 'strong']);
+export const VALID_TAB_ICON_IDS = new Set<TabIconId>([
+  'folder',
+  'star',
+  'briefcase',
+  'home',
+  'cart',
+  'heart',
+  'bolt',
+  'bookmark',
+  'check',
+  'music',
+]);
+
+export function sanitizeOptionalTabColor(value: unknown): string | undefined {
+  return isValidHexColor(value) ? value.toUpperCase() : undefined;
+}
+
+export function sanitizeOptionalTabIcon(value: unknown): TabIconId | undefined {
+  return typeof value === 'string' && VALID_TAB_ICON_IDS.has(value as TabIconId)
+    ? (value as TabIconId)
+    : undefined;
+}
 
 export function getFontFamilyStack(fontId: FontFamilyId): string {
   return (
@@ -389,6 +412,16 @@ export function sanitizeAppearance(raw: unknown): AppearanceSettings {
       DEFAULT_APPEARANCE.mutedTextColor,
     ),
     principalTabName,
+    ...(sanitizeOptionalTabColor(obj.principalTabColor)
+      ? { principalTabColor: sanitizeOptionalTabColor(obj.principalTabColor) }
+      : {}),
+    ...(sanitizeOptionalTabIcon(obj.principalTabIcon)
+      ? { principalTabIcon: sanitizeOptionalTabIcon(obj.principalTabIcon) }
+      : {}),
+    principalTabIndex: Math.max(
+      0,
+      Math.round(clampNumber(obj.principalTabIndex, 0, 500, 0)),
+    ),
     tabHeight: clampNumber(
       obj.tabHeight,
       26,

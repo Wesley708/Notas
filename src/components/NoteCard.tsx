@@ -13,6 +13,16 @@ import {
   processImageFile,
 } from '../utils/images';
 import {
+  getChecklistProgress,
+  hasChecklist,
+  insertChecklistItemAfter,
+  parseChecklistLine,
+  removeChecklistItemAtLine,
+  toggleChecklistItemAtLine,
+  toggleTextAsChecklist,
+  updateChecklistItemTextAtLine,
+} from '../utils/checklist';
+import {
   extractTags,
   formatDuration,
   formatNoteDate,
@@ -20,6 +30,7 @@ import {
 } from '../utils/storage';
 import {
   CheckIcon,
+  ChecklistIcon,
   ChevronDownIcon,
   CloseIcon,
   CopyIcon,
@@ -28,6 +39,7 @@ import {
   MicIcon,
   PinFilledIcon,
   PinOutlineIcon,
+  PlusIcon,
   ScissorsIcon,
   StopSquareIcon,
   TrashIcon,
@@ -152,6 +164,11 @@ export function NoteCard({
   const [copiedImageId, setCopiedImageId] = useState<string | null>(null);
   const [draftText, setDraftText] = useState(note.text);
   const [isFocused, setIsFocused] = useState(false);
+  const [isRawEdit, setIsRawEdit] = useState(false);
+  const [editingChecklistLine, setEditingChecklistLine] = useState<
+    number | null
+  >(null);
+  const [checklistItemDraft, setChecklistItemDraft] = useState('');
   const [isExpanded, setIsExpanded] = useState(false);
   const [isLongNote, setIsLongNote] = useState(
     () => note.text.split('\n').length > MAX_COLLAPSED_LINES,
@@ -165,10 +182,15 @@ export function NoteCard({
   const ignoreNextClickRef = useRef(false);
   const cardRef = useRef<HTMLElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const checklistInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const noteImages = note.images ?? [];
   const hasNoteImages = noteImages.length > 0;
+  const noteHasChecklist = hasChecklist(draftText);
+  const checklistProgress = noteHasChecklist
+    ? getChecklistProgress(draftText)
+    : null;
   const tags = extractTags(draftText);
   const currentFolder = note.folderId
     ? folders.find((folder) => folder.id === note.folderId) ?? null
@@ -176,10 +198,20 @@ export function NoteCard({
 
   // Mantém o rascunho sincronizado com alterações externas quando não está digitando
   useEffect(() => {
-    if (!isFocused) {
+    if (!isFocused && editingChecklistLine === null) {
       setDraftText(note.text);
     }
-  }, [isFocused, note.text]);
+  }, [editingChecklistLine, isFocused, note.text]);
+
+  useEffect(() => {
+    if (editingChecklistLine !== null) {
+      const el = checklistInputRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    }
+  }, [editingChecklistLine]);
 
   const lineHeightPx = appearance.fontSize * appearance.lineHeight;
   const collapsedMaxHeightPx = Math.ceil(
@@ -187,7 +219,13 @@ export function NoteCard({
   );
   const showSearchHighlight = searchQuery.trim().length > 0 && !isFocused;
   const shouldCollapse =
-    isLongNote && !isExpanded && !isFocused && !isDictating && !showSearchHighlight;
+    isLongNote &&
+    !isExpanded &&
+    !isFocused &&
+    !isRawEdit &&
+    editingChecklistLine === null &&
+    !isDictating &&
+    !showSearchHighlight;
 
   // Ajusta automaticamente a altura do textarea e detecta notas com mais de 10 linhas
   const autoResizeTextarea = useCallback(() => {
@@ -232,6 +270,7 @@ export function NoteCard({
     draftText,
     isExpanded,
     isFocused,
+    isRawEdit,
     searchQuery,
   ]);
 
@@ -390,7 +429,91 @@ export function NoteCard({
 
   const handleBlur = () => {
     setIsFocused(false);
+    setIsRawEdit(false);
     flushPendingSave(draftText);
+  };
+
+  const commitTextImmediate = (nextText: string) => {
+    pendingTextRef.current = null;
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    setDraftText(nextText);
+    const trimmed = nextText.trim();
+    const currentImages = note.images ?? [];
+    if (!trimmed && currentImages.length === 0) {
+      onDelete(note.id);
+      return;
+    }
+    onSaveEdit(
+      note.id,
+      nextText,
+      currentImages.length > 0 ? currentImages : undefined,
+    );
+  };
+
+  const handleToggleChecklistMode = () => {
+    flushPendingSave(draftText);
+    const current = draftText;
+    const converted = toggleTextAsChecklist(current);
+    setIsRawEdit(false);
+    setEditingChecklistLine(null);
+    setDraftText(converted);
+    const currentImages = note.images ?? [];
+    if (!converted.trim() && currentImages.length === 0) {
+      return;
+    }
+    onSaveEdit(
+      note.id,
+      converted,
+      currentImages.length > 0 ? currentImages : undefined,
+    );
+    if (!hasChecklist(current) && !current.trim()) {
+      setChecklistItemDraft('');
+      setEditingChecklistLine(0);
+    }
+  };
+
+  const handleToggleChecklistLine = (lineIndex: number) => {
+    const nextText = toggleChecklistItemAtLine(draftText, lineIndex);
+    commitTextImmediate(nextText);
+  };
+
+  const handleStartEditChecklistLine = (lineIndex: number, initialText: string) => {
+    setChecklistItemDraft(initialText);
+    setEditingChecklistLine(lineIndex);
+  };
+
+  const handleCommitChecklistLine = (lineIndex: number, addNext = false) => {
+    const updated = updateChecklistItemTextAtLine(
+      draftText,
+      lineIndex,
+      checklistItemDraft,
+    );
+    if (addNext) {
+      const inserted = insertChecklistItemAfter(updated, lineIndex, '');
+      commitTextImmediate(inserted.text);
+      setChecklistItemDraft('');
+      setEditingChecklistLine(inserted.newLineIndex);
+      return;
+    }
+    setEditingChecklistLine(null);
+    commitTextImmediate(updated);
+  };
+
+  const handleAddChecklistItem = () => {
+    const inserted = insertChecklistItemAfter(draftText);
+    setIsExpanded(true);
+    commitTextImmediate(inserted.text);
+    setChecklistItemDraft('');
+    setEditingChecklistLine(inserted.newLineIndex);
+  };
+
+  const handleRemoveChecklistLine = (lineIndex: number) => {
+    setEditingChecklistLine(null);
+    const nextText = removeChecklistItemAtLine(draftText, lineIndex);
+    commitTextImmediate(nextText);
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -398,6 +521,7 @@ export function NoteCard({
       event.preventDefault();
       event.stopPropagation();
       flushPendingSave(draftText);
+      setIsRawEdit(false);
       event.currentTarget.blur();
       return;
     }
@@ -405,6 +529,7 @@ export function NoteCard({
       event.preventDefault();
       event.stopPropagation();
       flushPendingSave(draftText);
+      setIsRawEdit(false);
       event.currentTarget.blur();
     }
   };
@@ -627,6 +752,7 @@ export function NoteCard({
     isTopLeftTimestamp ||
     note.durationSec !== null ||
     hasNoteImages ||
+    checklistProgress !== null ||
     currentFolder !== null;
 
   const metaParts: { key: string; label: string; accent?: boolean }[] = [];
@@ -637,6 +763,13 @@ export function NoteCard({
     metaParts.push({
       key: 'voice',
       label: `Voz ${formatDuration(note.durationSec)}`,
+    });
+  }
+  if (checklistProgress !== null) {
+    metaParts.push({
+      key: 'checklist',
+      label: `${checklistProgress.done}/${checklistProgress.total}`,
+      accent: checklistProgress.done === checklistProgress.total,
     });
   }
   if (hasNoteImages) {
@@ -831,6 +964,37 @@ export function NoteCard({
               {timestampLabel}
             </span>
           )}
+
+          <button
+            type="button"
+            onClick={handleToggleChecklistMode}
+            aria-pressed={noteHasChecklist}
+            aria-label={
+              noteHasChecklist
+                ? 'Converter em texto simples'
+                : 'Converter em checklist'
+            }
+            title={
+              noteHasChecklist
+                ? 'Converter em texto simples'
+                : 'Transformar em checklist'
+            }
+            style={
+              noteHasChecklist
+                ? {
+                    backgroundColor: 'var(--vn-accent-soft)',
+                    color: 'var(--vn-accent)',
+                  }
+                : undefined
+            }
+            className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 ${
+              noteHasChecklist
+                ? ''
+                : 'text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
+            }`}
+          >
+            <ChecklistIcon className="h-3.5 w-3.5" />
+          </button>
 
           <button
             type="button"
@@ -1086,6 +1250,252 @@ export function NoteCard({
               <span className="italic text-[var(--vn-muted)] opacity-75">
                 Ouvindo... fale agora
               </span>
+            )}
+          </div>
+        ) : noteHasChecklist && !isRawEdit ? (
+          <div className="relative space-y-1">
+            {(() => {
+              const allLines = draftText.split('\n');
+              const renderedLines = shouldCollapse
+                ? allLines.slice(0, MAX_COLLAPSED_LINES)
+                : allLines;
+              const checkboxOffsetTop = Math.max(
+                2,
+                Math.round((lineHeightPx - 18) / 2),
+              );
+
+              return renderedLines.map((line, lineIdx) => {
+                const item = parseChecklistLine(line);
+                if (!item) {
+                  if (!line.trim()) {
+                    return <div key={`empty-${lineIdx}`} className="h-2" />;
+                  }
+                  return (
+                    <div
+                      key={`plain-${lineIdx}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => {
+                        setIsRawEdit(true);
+                        setIsFocused(true);
+                        window.setTimeout(() => {
+                          const el = textareaRef.current;
+                          if (el) {
+                            el.focus();
+                            el.setSelectionRange(el.value.length, el.value.length);
+                          }
+                        }, 0);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          setIsRawEdit(true);
+                          setIsFocused(true);
+                          window.setTimeout(() => textareaRef.current?.focus(), 0);
+                        }
+                      }}
+                      style={{ ...textStyle, color: 'var(--vn-text)' }}
+                      className="cursor-text whitespace-pre-wrap break-words py-0.5"
+                    >
+                      {showSearchHighlight
+                        ? renderHighlightedPiece(
+                            line,
+                            searchQuery,
+                            `hl-${note.id}-${lineIdx}`,
+                          )
+                        : line}
+                    </div>
+                  );
+                }
+
+                const isEditingLine = editingChecklistLine === lineIdx;
+                return (
+                  <div
+                    key={`chk-${lineIdx}`}
+                    className="group/item flex items-start gap-2.5 rounded-md py-0.5 pr-1 transition-colors duration-100 hover:bg-[var(--vn-surface-alt)]/35"
+                  >
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={item.checked}
+                      aria-label={
+                        item.checked
+                          ? `Desmarcar ${item.text || 'item'}`
+                          : `Marcar ${item.text || 'item'}`
+                      }
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        handleToggleChecklistLine(lineIdx);
+                      }}
+                      style={{
+                        marginTop: `${checkboxOffsetTop}px`,
+                        ...(item.checked
+                          ? {
+                              backgroundColor: 'var(--vn-accent)',
+                              borderColor: 'var(--vn-accent)',
+                              color: 'var(--vn-accent-ink)',
+                            }
+                          : undefined),
+                      }}
+                      className={`flex h-[18px] w-[18px] shrink-0 cursor-pointer items-center justify-center rounded-[5px] border transition-[background-color,border-color,transform] duration-150 active:scale-90 ${
+                        item.checked
+                          ? ''
+                          : 'border-[var(--vn-muted)]/60 bg-transparent hover:border-[var(--vn-accent)]'
+                      }`}
+                    >
+                      {item.checked && (
+                        <CheckIcon className="h-3 w-3 stroke-[2.75]" />
+                      )}
+                    </button>
+
+                    {isEditingLine ? (
+                      <input
+                        ref={checklistInputRef}
+                        type="text"
+                        value={checklistItemDraft}
+                        onChange={(event) =>
+                          setChecklistItemDraft(event.target.value)
+                        }
+                        onBlur={() => handleCommitChecklistLine(lineIdx, false)}
+                        onKeyDown={(event) => {
+                          if (
+                            event.key === 'Enter' &&
+                            !event.nativeEvent.isComposing
+                          ) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            handleCommitChecklistLine(lineIdx, true);
+                            return;
+                          }
+                          if (
+                            event.key === 'Backspace' &&
+                            checklistItemDraft === ''
+                          ) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            handleRemoveChecklistLine(lineIdx);
+                            return;
+                          }
+                          if (event.key === 'Escape') {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            handleCommitChecklistLine(lineIdx, false);
+                          }
+                        }}
+                        placeholder="Escreva o item..."
+                        style={{
+                          ...textStyle,
+                          color: item.checked
+                            ? 'var(--vn-muted)'
+                            : 'var(--vn-text)',
+                        }}
+                        className={`min-w-0 flex-1 bg-transparent focus:outline-none ${
+                          item.checked ? 'line-through opacity-65' : ''
+                        }`}
+                      />
+                    ) : (
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleStartEditChecklistLine(lineIdx, item.text);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            handleStartEditChecklistLine(lineIdx, item.text);
+                          }
+                        }}
+                        style={{
+                          ...textStyle,
+                          color: item.checked
+                            ? 'var(--vn-muted)'
+                            : 'var(--vn-text)',
+                        }}
+                        className={`min-w-0 flex-1 cursor-text break-words ${
+                          item.checked ? 'line-through opacity-60' : ''
+                        }`}
+                      >
+                        {item.text ? (
+                          showSearchHighlight ? (
+                            renderHighlightedPiece(
+                              item.text,
+                              searchQuery,
+                              `hl-${note.id}-${lineIdx}`,
+                            )
+                          ) : (
+                            item.text
+                          )
+                        ) : (
+                          <span className="italic text-[var(--vn-muted)] opacity-60">
+                            Item vazio...
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        handleRemoveChecklistLine(lineIdx);
+                      }}
+                      aria-label="Remover item"
+                      title="Remover item"
+                      className="mt-0.5 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--vn-muted)] opacity-0 transition-opacity duration-150 hover:bg-[#3A1E20] hover:text-[#F48A8A] focus-visible:opacity-100 group-hover/item:opacity-85"
+                    >
+                      <CloseIcon className="h-3 w-3" />
+                    </button>
+                  </div>
+                );
+              });
+            })()}
+
+            {!shouldCollapse && !isSelectionMode && (
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    handleAddChecklistItem();
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-md py-0.5 pr-2 text-[12px] font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:text-[var(--vn-accent)]"
+                >
+                  <PlusIcon className="h-3.5 w-3.5" />
+                  Adicionar item
+                </button>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setIsRawEdit(true);
+                    setIsFocused(true);
+                    window.setTimeout(() => {
+                      const el = textareaRef.current;
+                      if (el) {
+                        el.focus();
+                        el.setSelectionRange(el.value.length, el.value.length);
+                      }
+                    }, 0);
+                  }}
+                  className="cursor-pointer rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[var(--vn-muted)] opacity-75 transition-opacity duration-150 hover:text-[var(--vn-text)] hover:opacity-100"
+                >
+                  Editar texto
+                </button>
+              </div>
+            )}
+
+            {shouldCollapse && (
+              <div
+                aria-hidden="true"
+                style={{
+                  background: isSelected
+                    ? 'linear-gradient(to bottom, transparent, color-mix(in srgb, var(--vn-accent) 9%, var(--vn-card)))'
+                    : 'linear-gradient(to bottom, transparent, var(--vn-card))',
+                }}
+                className="pointer-events-none absolute right-0 bottom-0 left-0 h-10"
+              />
             )}
           </div>
         ) : showSearchHighlight ? (

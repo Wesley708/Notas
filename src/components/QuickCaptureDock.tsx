@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppearanceSettings, NoteImage } from '../types/note';
 import { copyImageToClipboard } from '../utils/images';
+import { hasChecklist, toggleTextAsChecklist } from '../utils/checklist';
 import { AudioWaveform } from './AudioWaveform';
 import {
   CheckIcon,
+  ChecklistIcon,
   ClipboardIcon,
   CloseIcon,
   CopyIcon,
@@ -135,11 +137,24 @@ export function QuickCaptureDock({
   }, [composerInputRef, draftText, showVoiceMode]);
 
   const hasImages = draftImages.length > 0;
+  const hasDraftChecklist = hasChecklist(draftText);
   const hasTextDraft = draftText.trim().length > 0 || hasImages;
   const hasVoiceText = Boolean(finalText.trim() || interimText.trim());
   const canSaveVoice = isEditingVoiceDraft
     ? Boolean(draftText.trim()) || hasImages
     : hasVoiceText || hasImages;
+
+  const handleToggleDraftChecklist = () => {
+    const next = toggleTextAsChecklist(draftText);
+    onChangeDraftText(next);
+    window.setTimeout(() => {
+      const el = composerInputRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(next.length, next.length);
+      }
+    }, 0);
+  };
 
   const handleCopyDraftImage = async (
     event: React.MouseEvent,
@@ -521,6 +536,36 @@ export function QuickCaptureDock({
           />
 
           <div className="flex shrink-0 items-center gap-0.5 self-end">
+            <button
+              type="button"
+              onClick={handleToggleDraftChecklist}
+              aria-pressed={hasDraftChecklist}
+              aria-label={
+                hasDraftChecklist
+                  ? 'Converter em texto simples'
+                  : 'Criar checklist'
+              }
+              title={
+                hasDraftChecklist
+                  ? 'Converter em texto simples'
+                  : 'Criar checklist (Shift+Enter adiciona item)'
+              }
+              style={
+                hasDraftChecklist
+                  ? {
+                      backgroundColor: 'var(--vn-accent-soft)',
+                      color: 'var(--vn-accent)',
+                    }
+                  : undefined
+              }
+              className={`flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                hasDraftChecklist
+                  ? ''
+                  : 'text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
+              }`}
+            >
+              <ChecklistIcon className="h-[19px] w-[19px]" />
+            </button>
             <button
               type="button"
               onClick={onPasteFromButton}

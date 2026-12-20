@@ -146,6 +146,7 @@ const VOICE_COMMANDS: Record<
   { spoken: string; result: string }[]
 > = {
   'pt-BR': [
+    { spoken: 'novo item', result: '☐' },
     { spoken: 'vírgula', result: ',' },
     { spoken: 'ponto / ponto final', result: '.' },
     { spoken: 'interrogação', result: '?' },
@@ -156,6 +157,7 @@ const VOICE_COMMANDS: Record<
     { spoken: 'novo parágrafo', result: '¶' },
   ],
   'en-US': [
+    { spoken: 'new item', result: '☐' },
     { spoken: 'comma', result: ',' },
     { spoken: 'period', result: '.' },
     { spoken: 'question mark', result: '?' },
@@ -166,6 +168,7 @@ const VOICE_COMMANDS: Record<
     { spoken: 'new paragraph', result: '¶' },
   ],
   'es-ES': [
+    { spoken: 'nuevo elemento', result: '☐' },
     { spoken: 'coma', result: ',' },
     { spoken: 'punto final', result: '.' },
     { spoken: 'interrogación', result: '?' },

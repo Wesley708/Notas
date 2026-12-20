@@ -10,7 +10,11 @@ import {
   VozNotaSettings,
   VozNotaStorage,
 } from '../types/note';
-import { sanitizeAppearance } from './appearance';
+import {
+  sanitizeAppearance,
+  sanitizeOptionalTabColor,
+  sanitizeOptionalTabIcon,
+} from './appearance';
 
 const VALID_LANGUAGES = new Set<SpeechLanguage>(['pt-BR', 'en-US', 'es-ES']);
 
@@ -113,6 +117,8 @@ function sanitizeFolders(raw: unknown): NoteFolder[] {
     const name = typeof obj.name === 'string' ? obj.name.trim() : '';
     if (!id || !name || seen.has(id)) continue;
     seen.add(id);
+    const color = sanitizeOptionalTabColor(obj.color);
+    const icon = sanitizeOptionalTabIcon(obj.icon);
     folders.push({
       id,
       name: name.slice(0, 40),
@@ -120,6 +126,8 @@ function sanitizeFolders(raw: unknown): NoteFolder[] {
         typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt)
           ? obj.createdAt
           : Date.now(),
+      ...(color ? { color } : {}),
+      ...(icon ? { icon } : {}),
     });
   }
   return folders;

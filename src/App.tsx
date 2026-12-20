@@ -5,6 +5,7 @@ import {
   MicIcon,
 } from './components/Icons';
 import { ActiveTabId, ChromeTabBar } from './components/ChromeTabBar';
+import { HelpDrawer } from './components/HelpDrawer';
 import { ImageLightbox } from './components/ImageLightbox';
 import { NoteCard } from './components/NoteCard';
 import { QuickCaptureDock } from './components/QuickCaptureDock';
@@ -21,6 +22,7 @@ import {
   NoteFolder,
   NoteImage,
   SpeechLanguage,
+  TabIconId,
   VozNotaStorage,
 } from './types/note';
 import { getAppearanceCssVars } from './utils/appearance';
@@ -30,6 +32,11 @@ import {
   processImageFile,
   readClipboardContent,
 } from './utils/images';
+import {
+  formatChecklistForSpeech,
+  hasChecklist,
+  parseChecklistLine,
+} from './utils/checklist';
 import { playFeedbackSound } from './utils/sounds';
 import { VoiceEndCommand } from './utils/speechFormat';
 import {
@@ -51,6 +58,7 @@ export default function App() {
   const [activeTabId, setActiveTabId] = useState<ActiveTabId>('principal');
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isEditingVoiceDraft, setIsEditingVoiceDraft] = useState(false);
   const [dictatingNoteId, setDictatingNoteId] = useState<string | null>(null);
   const dictationBaseTextRef = useRef('');
@@ -93,6 +101,9 @@ export default function App() {
     folderIndex?: number;
     movedNoteIds: string[];
     previousPrincipalName?: string;
+    previousPrincipalColor?: string;
+    previousPrincipalIcon?: TabIconId;
+    previousPrincipalIndex?: number;
     promotedFolder?: NoteFolder;
     promotedNoteIds?: string[];
   } | null>(null);
@@ -809,6 +820,9 @@ export default function App() {
       folderIndex?: number;
       movedNoteIds: string[];
       previousPrincipalName?: string;
+      previousPrincipalColor?: string;
+      previousPrincipalIcon?: TabIconId;
+      previousPrincipalIndex?: number;
       promotedFolder?: NoteFolder;
       promotedNoteIds?: string[];
     }) => {
@@ -828,8 +842,12 @@ export default function App() {
       if (!nextTab) {
         return;
       }
-      const previousPrincipalName =
-        currentStore.settings.appearance.principalTabName;
+      const {
+        principalTabName: previousPrincipalName,
+        principalTabColor: previousPrincipalColor,
+        principalTabIcon: previousPrincipalIcon,
+        principalTabIndex: previousPrincipalIndex,
+      } = currentStore.settings.appearance;
       const promotedNoteIds = currentStore.notes
         .filter((note) => note.folderId === nextTab.id)
         .map((note) => note.id);
@@ -840,6 +858,9 @@ export default function App() {
         kind: 'principal',
         movedNoteIds: [],
         previousPrincipalName,
+        previousPrincipalColor,
+        previousPrincipalIcon,
+        previousPrincipalIndex,
         promotedFolder: nextTab,
         promotedNoteIds,
       });
@@ -850,15 +871,30 @@ export default function App() {
           return prev;
         }
         const [promoted, ...remainingFolders] = prevFolders;
+        const nextAppearance = {
+          ...prev.settings.appearance,
+          principalTabName: promoted.name,
+          principalTabIndex: Math.min(
+            remainingFolders.length,
+            Math.max(0, prev.settings.appearance.principalTabIndex ?? 0),
+          ),
+        };
+        if (promoted.color) {
+          nextAppearance.principalTabColor = promoted.color;
+        } else {
+          delete nextAppearance.principalTabColor;
+        }
+        if (promoted.icon) {
+          nextAppearance.principalTabIcon = promoted.icon;
+        } else {
+          delete nextAppearance.principalTabIcon;
+        }
         return {
           ...prev,
           folders: remainingFolders,
           settings: {
             ...prev.settings,
-            appearance: {
-              ...prev.settings.appearance,
-              principalTabName: promoted.name,
-            },
+            appearance: nextAppearance,
           },
           notes: prev.notes.map((note) => {
             if (note.folderId === promoted.id) {
@@ -893,20 +929,36 @@ export default function App() {
       folder: removedFolder,
       folderIndex,
       movedNoteIds,
+      previousPrincipalIndex: currentStore.settings.appearance.principalTabIndex,
     });
 
-    setStore((prev) => ({
-      ...prev,
-      folders: (prev.folders ?? []).filter((folder) => folder.id !== id),
-      notes: prev.notes.map((note) => {
-        if (note.folderId !== id) {
-          return note;
-        }
-        const next = { ...note };
-        delete next.folderId;
-        return next;
-      }),
-    }));
+    setStore((prev) => {
+      const nextFolders = (prev.folders ?? []).filter((folder) => folder.id !== id);
+      const currentPrincipalIdx = prev.settings.appearance.principalTabIndex ?? 0;
+      const nextPrincipalIdx =
+        currentPrincipalIdx > folderIndex
+          ? Math.max(0, currentPrincipalIdx - 1)
+          : Math.min(nextFolders.length, currentPrincipalIdx);
+      return {
+        ...prev,
+        folders: nextFolders,
+        settings: {
+          ...prev.settings,
+          appearance: {
+            ...prev.settings.appearance,
+            principalTabIndex: nextPrincipalIdx,
+          },
+        },
+        notes: prev.notes.map((note) => {
+          if (note.folderId !== id) {
+            return note;
+          }
+          const next = { ...note };
+          delete next.folderId;
+          return next;
+        }),
+      };
+    });
     setActiveTabId((current) => (current === id ? 'principal' : current));
   }, []);
 
@@ -930,19 +982,40 @@ export default function App() {
         const hasPromoted = currentFolders.some(
           (folder) => folder.id === promotedFolder.id,
         );
+        const nextFolders = hasPromoted
+          ? currentFolders
+          : [promotedFolder, ...currentFolders];
+        const nextAppearance = {
+          ...prev.settings.appearance,
+          principalTabName:
+            snapshot.previousPrincipalName ??
+            prev.settings.appearance.principalTabName,
+          principalTabIndex: Math.min(
+            nextFolders.length,
+            Math.max(
+              0,
+              snapshot.previousPrincipalIndex ??
+                prev.settings.appearance.principalTabIndex ??
+                0,
+            ),
+          ),
+        };
+        if (snapshot.previousPrincipalColor) {
+          nextAppearance.principalTabColor = snapshot.previousPrincipalColor;
+        } else {
+          delete nextAppearance.principalTabColor;
+        }
+        if (snapshot.previousPrincipalIcon) {
+          nextAppearance.principalTabIcon = snapshot.previousPrincipalIcon;
+        } else {
+          delete nextAppearance.principalTabIcon;
+        }
         return {
           ...prev,
-          folders: hasPromoted
-            ? currentFolders
-            : [promotedFolder, ...currentFolders],
+          folders: nextFolders,
           settings: {
             ...prev.settings,
-            appearance: {
-              ...prev.settings.appearance,
-              principalTabName:
-                snapshot.previousPrincipalName ??
-                prev.settings.appearance.principalTabName,
-            },
+            appearance: nextAppearance,
           },
           notes: prev.notes.map((note) =>
             promotedNoteIdSet.has(note.id)
@@ -969,9 +1042,25 @@ export default function App() {
               folder,
               ...currentFolders.slice(Math.min(insertIndex, currentFolders.length)),
             ];
+        const restoredPrincipalIdx = Math.min(
+          nextFolders.length,
+          Math.max(
+            0,
+            snapshot.previousPrincipalIndex ??
+              prev.settings.appearance.principalTabIndex ??
+              0,
+          ),
+        );
         return {
           ...prev,
           folders: nextFolders,
+          settings: {
+            ...prev.settings,
+            appearance: {
+              ...prev.settings.appearance,
+              principalTabIndex: restoredPrincipalIdx,
+            },
+          },
           notes: prev.notes.map((note) =>
             movedNoteIdSet.has(note.id)
               ? { ...note, folderId: folder.id }
@@ -983,6 +1072,129 @@ export default function App() {
       showNotice(`Guia "${snapshot.name}" restaurada.`);
     }
   }, [deletedTab, showNotice]);
+
+  const handleReorderTabs = useCallback(
+    (
+      sourceId: ActiveTabId,
+      targetId: ActiveTabId,
+      position: 'before' | 'after',
+    ) => {
+      if (sourceId === targetId) {
+        return;
+      }
+      setStore((prev) => {
+        const currentFolders = prev.folders ?? [];
+        const folderMap = new Map(
+          currentFolders.map((folder) => [folder.id, folder]),
+        );
+        const rawPrincipalIdx = prev.settings.appearance.principalTabIndex ?? 0;
+        const principalIdx = Math.min(
+          currentFolders.length,
+          Math.max(0, rawPrincipalIdx),
+        );
+        const orderedIds: ActiveTabId[] = currentFolders.map((f) => f.id);
+        orderedIds.splice(principalIdx, 0, 'principal');
+
+        if (!orderedIds.includes(sourceId) || !orderedIds.includes(targetId)) {
+          return prev;
+        }
+
+        const withoutSource = orderedIds.filter((id) => id !== sourceId);
+        const targetIndex = withoutSource.indexOf(targetId);
+        if (targetIndex === -1) {
+          return prev;
+        }
+        const insertIndex =
+          position === 'before' ? targetIndex : targetIndex + 1;
+        const nextOrderedIds = [
+          ...withoutSource.slice(0, insertIndex),
+          sourceId,
+          ...withoutSource.slice(insertIndex),
+        ];
+
+        const nextPrincipalIndex = nextOrderedIds.indexOf('principal');
+        const nextFolders = nextOrderedIds
+          .filter((id) => id !== 'principal')
+          .map((id) => folderMap.get(id))
+          .filter((folder): folder is NoteFolder => Boolean(folder));
+
+        return {
+          ...prev,
+          folders: nextFolders,
+          settings: {
+            ...prev.settings,
+            appearance: {
+              ...prev.settings.appearance,
+              principalTabIndex:
+                nextPrincipalIndex >= 0 ? nextPrincipalIndex : 0,
+            },
+          },
+        };
+      });
+    },
+    [],
+  );
+
+  const handleUpdateTabAppearance = useCallback(
+    (
+      tabId: ActiveTabId,
+      patch: { color?: string | null; icon?: TabIconId | null },
+    ) => {
+      if (tabId === 'principal') {
+        setStore((prev) => {
+          const nextAppearance = { ...prev.settings.appearance };
+          if (patch.color !== undefined) {
+            if (patch.color) {
+              nextAppearance.principalTabColor = patch.color;
+            } else {
+              delete nextAppearance.principalTabColor;
+            }
+          }
+          if (patch.icon !== undefined) {
+            if (patch.icon) {
+              nextAppearance.principalTabIcon = patch.icon;
+            } else {
+              delete nextAppearance.principalTabIcon;
+            }
+          }
+          return {
+            ...prev,
+            settings: {
+              ...prev.settings,
+              appearance: nextAppearance,
+            },
+          };
+        });
+        return;
+      }
+
+      setStore((prev) => ({
+        ...prev,
+        folders: (prev.folders ?? []).map((folder) => {
+          if (folder.id !== tabId) {
+            return folder;
+          }
+          const updated: NoteFolder = { ...folder };
+          if (patch.color !== undefined) {
+            if (patch.color) {
+              updated.color = patch.color;
+            } else {
+              delete updated.color;
+            }
+          }
+          if (patch.icon !== undefined) {
+            if (patch.icon) {
+              updated.icon = patch.icon;
+            } else {
+              delete updated.icon;
+            }
+          }
+          return updated;
+        }),
+      }));
+    },
+    [],
+  );
 
   const handleMoveNoteToFolder = useCallback(
     (noteId: string, folderId: string | undefined) => {
@@ -1929,7 +2141,10 @@ export default function App() {
   const handleSaveTextNote = useCallback(
     (text: string) => {
       const trimmed = text.trim();
-      if (!trimmed && draftImages.length === 0) {
+      const hasMeaningfulContent =
+        Boolean(trimmed) &&
+        (!hasChecklist(trimmed) || Boolean(formatChecklistForSpeech(trimmed)));
+      if (!hasMeaningfulContent && draftImages.length === 0) {
         showNotice('Escreva algo ou adicione uma foto antes de salvar.');
         return;
       }
@@ -1937,7 +2152,7 @@ export default function App() {
       const now = Date.now();
       const newNote: Note = {
         id: createNoteId(),
-        text: trimmed,
+        text: hasMeaningfulContent ? trimmed : '',
         createdAt: now,
         updatedAt: now,
         pinned: false,
@@ -1961,6 +2176,36 @@ export default function App() {
   const handleComposerKeyDown = (
     event: React.KeyboardEvent<HTMLTextAreaElement>,
   ) => {
+    if (event.key === 'Enter' && event.shiftKey && !event.nativeEvent.isComposing) {
+      const el = event.currentTarget;
+      const start = el.selectionStart ?? draftText.length;
+      const end = el.selectionEnd ?? draftText.length;
+      const lineStart = draftText.lastIndexOf('\n', start - 1) + 1;
+      const currentLine = draftText.slice(lineStart, start);
+      const parsed = parseChecklistLine(currentLine);
+      if (parsed) {
+        event.preventDefault();
+        if (!parsed.text.trim() && start === end) {
+          const nextValue =
+            draftText.slice(0, lineStart) + draftText.slice(start);
+          setDraftText(nextValue);
+          window.requestAnimationFrame(() => {
+            el.setSelectionRange(lineStart, lineStart);
+          });
+        } else {
+          const insertion = '\n- [ ] ';
+          const nextValue =
+            draftText.slice(0, start) + insertion + draftText.slice(end);
+          const nextPos = start + insertion.length;
+          setDraftText(nextValue);
+          window.requestAnimationFrame(() => {
+            el.setSelectionRange(nextPos, nextPos);
+          });
+        }
+        return;
+      }
+    }
+
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       if (draftText.trim() || draftImages.length > 0) {
@@ -1987,8 +2232,8 @@ export default function App() {
         return;
       }
 
-      // Quando Configurações ou visualizador estão abertos, eles gerenciam Esc/Enter
-      if (isSettingsOpen || lightboxImage !== null) {
+      // Quando Configurações, Ajuda ou visualizador estão abertos, eles gerenciam Esc/Enter
+      if (isSettingsOpen || isHelpOpen || lightboxImage !== null) {
         return;
       }
 
@@ -2098,6 +2343,7 @@ export default function App() {
     handleTogglePause,
     hasPendingVoiceDraft,
     isEditingVoiceDraft,
+    isHelpOpen,
     isSettingsOpen,
     isVoiceSessionActive,
     lightboxImage,
@@ -2298,9 +2544,19 @@ export default function App() {
         onRenamePrincipal={handleRenamePrincipalTab}
         onRenameTab={handleRenameTab}
         onDeleteTab={handleDeleteTab}
+        onReorderTabs={handleReorderTabs}
+        onUpdateTabAppearance={handleUpdateTabAppearance}
         onDropNoteOnTab={handleMoveNoteToFolder}
         isSettingsOpen={isSettingsOpen}
-        onOpenSettings={() => setIsSettingsOpen((open) => !open)}
+        onOpenSettings={() => {
+          setIsHelpOpen(false);
+          setIsSettingsOpen((open) => !open);
+        }}
+        isHelpOpen={isHelpOpen}
+        onOpenHelp={() => {
+          setIsSettingsOpen(false);
+          setIsHelpOpen((open) => !open);
+        }}
         onNotify={showNotice}
       />
 
@@ -2418,7 +2674,12 @@ export default function App() {
                       onCut={handleCutNote}
                       onTagClick={handleTagClick}
                       onPreviewImage={setLightboxImage}
-                      onToggleSpeak={speechSynth.toggleSpeakNote}
+                      onToggleSpeak={(id, text) =>
+                        speechSynth.toggleSpeakNote(
+                          id,
+                          formatChecklistForSpeech(text),
+                        )
+                      }
                       onToggleDictate={handleToggleDictateNote}
                       onCopyError={showNotice}
                       onDragStartNote={handleDragStartNote}
@@ -2542,6 +2803,18 @@ export default function App() {
           onResetAppearance={handleResetAppearance}
           onImportNotes={handleImportNotes}
           onDeleteAllNotes={handleDeleteAllNotes}
+        />
+
+        {/* Painel lateral direito de Ajuda com guia completo das funcionalidades */}
+        <HelpDrawer
+          isOpen={isHelpOpen}
+          wakeWordEnabled={store.settings.wakeWordEnabled}
+          wakeWordPhrase={store.settings.wakeWordPhrase}
+          onClose={() => setIsHelpOpen(false)}
+          onOpenSettings={() => {
+            setIsHelpOpen(false);
+            setIsSettingsOpen(true);
+          }}
         />
       </div>
 

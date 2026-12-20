@@ -30,6 +30,18 @@ export type ThemePresetId =
 
 export type CardShadowStyle = 'none' | 'soft' | 'strong';
 
+export type TabIconId =
+  | 'folder'
+  | 'star'
+  | 'briefcase'
+  | 'home'
+  | 'cart'
+  | 'heart'
+  | 'bolt'
+  | 'bookmark'
+  | 'check'
+  | 'music';
+
 export interface AppearanceSettings {
   fontFamily: FontFamilyId;
   fontWeight: FontWeightValue;
@@ -54,6 +66,9 @@ export interface AppearanceSettings {
   textColor: string;
   mutedTextColor: string;
   principalTabName: string;
+  principalTabColor?: string;
+  principalTabIcon?: TabIconId;
+  principalTabIndex?: number;
   tabHeight: number;
   tabPaddingX: number;
   tabFontSize: number;
@@ -78,6 +93,8 @@ export interface NoteFolder {
   id: string;
   name: string;
   createdAt: number;
+  color?: string;
+  icon?: TabIconId;
 }
 
 export interface NoteImage {
@@ -140,6 +157,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   textColor: '#ECF1F4',
   mutedTextColor: '#8B96A1',
   principalTabName: 'Principal',
+  principalTabIndex: 0,
   tabHeight: 38,
   tabPaddingX: 14,
   tabFontSize: 13,

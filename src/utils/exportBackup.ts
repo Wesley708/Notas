@@ -6,7 +6,11 @@ import {
   SpeechLanguage,
   VozNotaSettings,
 } from '../types/note';
-import { sanitizeAppearance } from './appearance';
+import {
+  sanitizeAppearance,
+  sanitizeOptionalTabColor,
+  sanitizeOptionalTabIcon,
+} from './appearance';
 import { createNoteId, formatDuration, sortNotes } from './storage';
 
 const MD_BACKUP_START = '<!-- VOZNOTA_BACKUP_START';
@@ -317,6 +321,8 @@ export function parseImportedNotesJson(rawJson: string): ImportValidationResult 
       const id = typeof obj.id === 'string' ? obj.id.trim() : '';
       const name = typeof obj.name === 'string' ? obj.name.trim() : '';
       if (!id || !name) continue;
+      const color = sanitizeOptionalTabColor(obj.color);
+      const icon = sanitizeOptionalTabIcon(obj.icon);
       folders.push({
         id,
         name: name.slice(0, 40),
@@ -324,6 +330,8 @@ export function parseImportedNotesJson(rawJson: string): ImportValidationResult 
           typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt)
             ? obj.createdAt
             : Date.now(),
+        ...(color ? { color } : {}),
+        ...(icon ? { icon } : {}),
       });
     }
   }

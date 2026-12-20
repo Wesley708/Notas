@@ -17,6 +17,14 @@ function applySpokenPunctuation(text: string, language: SpeechLanguage): string 
         /(?:^|\s+)(?:nova\s+linha|próxima\s+linha|pular\s+linha|quebra\s+de\s+linha)(?=\s|$|[.,!?;:])/gi,
         '\n',
       )
+      .replace(
+        /(?:^|\s+)(?:novo|próximo|proximo|adicionar)\s+item(?:\s+da\s+lista)?(?=\s|$|[.,!?;:])/gi,
+        '\n- [ ] ',
+      )
+      .replace(
+        /(?:^|\s+)(?:item\s+marcado|tarefa\s+feita|item\s+feito)(?=\s|$|[.,!?;:])/gi,
+        '\n- [x] ',
+      )
       .replace(/(?:^|\s+)ponto\s+de\s+interrogação(?=\s|$|[.,!?;:])/gi, '?')
       .replace(/(?:^|\s+)ponto\s+de\s+exclamação(?=\s|$|[.,!?;:])/gi, '!')
       .replace(/(?:^|\s+)ponto\s+e\s+vírgula(?=\s|$|[.,!?;:])/gi, ';')
@@ -50,6 +58,8 @@ function applySpokenPunctuation(text: string, language: SpeechLanguage): string 
     out = out
       .replace(/(?:^|\s+)new\s+paragraph(?=\s|$|[.,!?;:])/gi, '\n\n')
       .replace(/(?:^|\s+)new\s+line(?=\s|$|[.,!?;:])/gi, '\n')
+      .replace(/(?:^|\s+)(?:new|next|add)\s+(?:item|task)(?=\s|$|[.,!?;:])/gi, '\n- [ ] ')
+      .replace(/(?:^|\s+)(?:checked\s+item|done\s+item)(?=\s|$|[.,!?;:])/gi, '\n- [x] ')
       .replace(/(?:^|\s+)question\s+mark(?=\s|$|[.,!?;:])/gi, '?')
       .replace(/(?:^|\s+)exclamation\s+(?:mark|point)(?=\s|$|[.,!?;:])/gi, '!')
       .replace(/(?:^|\s+)semicolon(?=\s|$|[.,!?;:])/gi, ';')
@@ -65,6 +75,11 @@ function applySpokenPunctuation(text: string, language: SpeechLanguage): string 
     out = out
       .replace(/(?:^|\s+)(?:nuevo\s+párrafo|punto\s+y\s+aparte)(?=\s|$|[.,!?;:])/gi, '\n\n')
       .replace(/(?:^|\s+)(?:nueva\s+línea|salto\s+de\s+línea)(?=\s|$|[.,!?;:])/gi, '\n')
+      .replace(
+        /(?:^|\s+)(?:nuevo|siguiente|agregar)\s+(?:elemento|punto|ítem|item|tarea)(?=\s|$|[.,!?;:])/gi,
+        '\n- [ ] ',
+      )
+      .replace(/(?:^|\s+)(?:elemento\s+marcado|tarea\s+hecha)(?=\s|$|[.,!?;:])/gi, '\n- [x] ')
       .replace(/(?:^|\s+)(?:signo\s+de\s+)?interrogación(?=\s|$|[.,!?;:])/gi, '?')
       .replace(/(?:^|\s+)(?:signo\s+de\s+)?exclamación(?=\s|$|[.,!?;:])/gi, '!')
       .replace(/(?:^|\s+)punto\s+y\s+coma(?=\s|$|[.,!?;:])/gi, ';')
@@ -79,40 +94,49 @@ function applySpokenPunctuation(text: string, language: SpeechLanguage): string 
   return out;
 }
 
+const CHECKBOX_UNCHECKED_TOKEN = '\uE000';
+const CHECKBOX_CHECKED_TOKEN = '\uE001';
+
 function normalizeSpacingAndPunctuation(text: string): string {
-  return (
-    text
-      // Padroniza quebras de linha e espaços em branco
-      .replace(/\r\n/g, '\n')
-      .replace(/[ \t]+\n/g, '\n')
-      .replace(/\n[ \t]+/g, '\n')
-      .replace(/\n{3,}/g, '\n\n')
-      .replace(/[ \t]{2,}/g, ' ')
-      // Remove espaço antes de sinais de pontuação
-      .replace(/[ \t]+([,.;:!?\)\]])/g, '$1')
-      // Remove espaço logo depois de abertura de parêntese
-      .replace(/([(\[])[ \t]+/g, '$1')
-      // Evita pontuação duplicada acidental quando o navegador e o comando coincidem
-      .replace(/,\s*,+/g, ',')
-      .replace(/;\s*;+/g, ';')
-      .replace(/:\s*:+/g, ':')
-      .replace(/\.\s*,/g, ',')
-      .replace(/,\s*\./g, '.')
-      // Garante espaço após pontuação quando seguida por letra (preserva 10:30 e 3,5)
-      .replace(/([,;:])(?=\p{L})/gu, '$1 ')
-      .replace(/([!?])(?=\p{L}|\p{N})/gu, '$1 ')
-      .replace(/(?<!\.)\.(?!\.)(?=\p{L})/gu, '. ')
-      .replace(/\.{3}(?=\p{L})/gu, '... ')
-      // Remove espaço entre início da linha e pontuação
-      .replace(/(^|\n)[ \t]+/g, '$1')
-      .trim()
-  );
+  const protectedText = text
+    .replace(/\r\n/g, '\n')
+    .replace(/(^|\n)[ \t]*-\s*\[ \][ \t]*/g, `$1${CHECKBOX_UNCHECKED_TOKEN}`)
+    .replace(/(^|\n)[ \t]*-\s*\[[xX]\][ \t]*/g, `$1${CHECKBOX_CHECKED_TOKEN}`);
+
+  const normalized = protectedText
+    // Padroniza quebras de linha e espaços em branco
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    // Remove espaço antes de sinais de pontuação
+    .replace(/[ \t]+([,.;:!?\)\]])/g, '$1')
+    // Remove espaço logo depois de abertura de parêntese
+    .replace(/([(\[])[ \t]+/g, '$1')
+    // Evita pontuação duplicada acidental quando o navegador e o comando coincidem
+    .replace(/,\s*,+/g, ',')
+    .replace(/;\s*;+/g, ';')
+    .replace(/:\s*:+/g, ':')
+    .replace(/\.\s*,/g, ',')
+    .replace(/,\s*\./g, '.')
+    // Garante espaço após pontuação quando seguida por letra (preserva 10:30 e 3,5)
+    .replace(/([,;:])(?=\p{L})/gu, '$1 ')
+    .replace(/([!?])(?=\p{L}|\p{N})/gu, '$1 ')
+    .replace(/(?<!\.)\.(?!\.)(?=\p{L})/gu, '. ')
+    .replace(/\.{3}(?=\p{L})/gu, '... ')
+    // Remove espaço entre início da linha e pontuação
+    .replace(/(^|\n)[ \t]+/g, '$1')
+    .trim();
+
+  return normalized
+    .replace(new RegExp(`${CHECKBOX_UNCHECKED_TOKEN}[ \\t]*`, 'g'), '- [ ] ')
+    .replace(new RegExp(`${CHECKBOX_CHECKED_TOKEN}[ \\t]*`, 'g'), '- [x] ');
 }
 
 function capitalizeSentences(text: string): string {
-  // Coloca maiúscula no começo do texto, após quebra de linha e após . ! ? ...
+  // Coloca maiúscula no começo do texto, após quebra de linha, após . ! ? ... e em itens de checklist
   return text.replace(
-    /(^|[.!?]\s+|\n+|\.\.\.\s+)(\p{Ll})/gu,
+    /(^|[.!?]\s+|\n+|\.\.\.\s+|- \[[ xX]\]\s+)(\p{Ll})/gu,
     (_match, prefix: string, letter: string) =>
       `${prefix}${letter.toLocaleUpperCase()}`,
   );
