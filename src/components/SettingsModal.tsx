@@ -184,14 +184,17 @@ const VOICE_END_COMMANDS: Record<
   'pt-BR': [
     { spoken: 'salvar nota', action: 'Salva e para' },
     { spoken: 'próxima nota', action: 'Salva e continua' },
+    { spoken: 'apagar nota', action: 'Apaga a nota atual' },
   ],
   'en-US': [
     { spoken: 'save note', action: 'Saves & stops' },
     { spoken: 'next note', action: 'Saves & continues' },
+    { spoken: 'delete note', action: 'Deletes current note' },
   ],
   'es-ES': [
     { spoken: 'guardar nota', action: 'Guarda y para' },
     { spoken: 'siguiente nota', action: 'Guarda y sigue' },
+    { spoken: 'borrar nota', action: 'Borra la nota actual' },
   ],
 };
 
@@ -1727,7 +1730,7 @@ export function SettingsModal({
                     Comandos para finalizar sem tocar
                   </h3>
                   <p className="mt-1 text-[13px] text-[var(--vn-muted)]">
-                    Diga no fim da frase para salvar automaticamente (o comando é removido do texto):
+                    Diga no fim da frase para salvar ou apagar automaticamente (o comando é removido do texto):
                   </p>
                   <div className="mt-3 divide-y divide-[var(--vn-border-subtle)]">
                     {VOICE_END_COMMANDS[settings.language].map((cmd) => (

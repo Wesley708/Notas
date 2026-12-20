@@ -147,13 +147,18 @@ export function joinSpeechSegments(first: string, second: string): string {
   return `${a} ${b}`;
 }
 
-export type VoiceEndCommand = 'save' | 'next';
+export type VoiceEndCommand = 'save' | 'next' | 'delete';
 
 const VOICE_END_PATTERNS: Record<
   SpeechLanguage,
   { command: VoiceEndCommand; pattern: RegExp }[]
 > = {
   'pt-BR': [
+    {
+      command: 'delete',
+      pattern:
+        /(?:^|\s+)(?:apagar|apaga|excluir|exclui|descartar|descarta|deletar|deleta|cancelar|cancela)\s+(?:a\s+|esta\s+|essa\s+)?nota[\s.,!?;:]*$/i,
+    },
     {
       command: 'next',
       pattern: /(?:^|\s+)(?:próxima|proxima|nova|outra)\s+nota[\s.,!?;:]*$/i,
@@ -166,6 +171,11 @@ const VOICE_END_PATTERNS: Record<
   ],
   'en-US': [
     {
+      command: 'delete',
+      pattern:
+        /(?:^|\s+)(?:delete|discard|cancel|erase|remove)\s+(?:the\s+|this\s+)?note[\s.,!?;:]*$/i,
+    },
+    {
       command: 'next',
       pattern: /(?:^|\s+)(?:next|new)\s+note[\s.,!?;:]*$/i,
     },
@@ -176,6 +186,11 @@ const VOICE_END_PATTERNS: Record<
     },
   ],
   'es-ES': [
+    {
+      command: 'delete',
+      pattern:
+        /(?:^|\s+)(?:borrar|borra|eliminar|elimina|descartar|descarta|cancelar|cancela)\s+(?:la\s+|esta\s+)?nota[\s.,!?;:]*$/i,
+    },
     {
       command: 'next',
       pattern: /(?:^|\s+)(?:siguiente|nueva)\s+nota[\s.,!?;:]*$/i,

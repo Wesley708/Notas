@@ -79,6 +79,7 @@ export interface UseSpeechRecognitionOptions {
     durationSec: number,
   ) => void;
   onWakeWordTriggered?: () => void;
+  onStandbyDeleteCommand?: () => void;
 }
 
 export interface UseSpeechRecognitionReturn {
@@ -116,6 +117,7 @@ export function useSpeechRecognition({
   onNotice,
   onVoiceCommand,
   onWakeWordTriggered,
+  onStandbyDeleteCommand,
 }: UseSpeechRecognitionOptions): UseSpeechRecognitionReturn {
   const [isSupported] = useState<boolean>(
     () => getSpeechRecognitionCtor() !== null,
@@ -161,6 +163,7 @@ export function useSpeechRecognition({
   const onNoticeRef = useRef(onNotice);
   const onVoiceCommandRef = useRef(onVoiceCommand);
   const onWakeWordTriggeredRef = useRef(onWakeWordTriggered);
+  const onStandbyDeleteCommandRef = useRef(onStandbyDeleteCommand);
 
   useEffect(() => {
     onNoticeRef.current = onNotice;
@@ -173,6 +176,10 @@ export function useSpeechRecognition({
   useEffect(() => {
     onWakeWordTriggeredRef.current = onWakeWordTriggered;
   }, [onWakeWordTriggered]);
+
+  useEffect(() => {
+    onStandbyDeleteCommandRef.current = onStandbyDeleteCommand;
+  }, [onStandbyDeleteCommand]);
 
   useEffect(() => {
     wakeWordPhraseRef.current = wakeWordPhrase.trim() || 'nova nota';
@@ -425,6 +432,18 @@ export function useSpeechRecognition({
           }
 
           if (result.isFinal) {
+            if (onStandbyDeleteCommandRef.current) {
+              const standbyCmd = extractVoiceEndCommand(
+                transcript,
+                languageRef.current,
+              );
+              if (standbyCmd.command === 'delete') {
+                lastStandbyFinalRef.current = '';
+                standbyConsumedIndexRef.current = i + 1;
+                onStandbyDeleteCommandRef.current();
+                continue;
+              }
+            }
             lastStandbyFinalRef.current = transcript.trim();
             standbyConsumedIndexRef.current = i + 1;
           }

@@ -150,6 +150,7 @@ export default function App() {
     typeof navigator === 'undefined' ? true : navigator.onLine,
   );
   const wakeTriggeredHandlerRef = useRef<() => void>(() => undefined);
+  const standbyDeleteHandlerRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     const handleVisibility = () => {
@@ -179,12 +180,17 @@ export default function App() {
     wakeTriggeredHandlerRef.current();
   }, []);
 
+  const handleStandbyDeleteProxy = useCallback(() => {
+    standbyDeleteHandlerRef.current();
+  }, []);
+
   const speech = useSpeechRecognition({
     language: store.settings.language,
     wakeWordPhrase: store.settings.wakeWordPhrase,
     onNotice: showNotice,
     onVoiceCommand: handleVoiceCommandProxy,
     onWakeWordTriggered: handleWakeWordTriggeredProxy,
+    onStandbyDeleteCommand: handleStandbyDeleteProxy,
   });
 
   const speechSynth = useSpeechSynthesis({
@@ -1135,13 +1141,31 @@ export default function App() {
     handleSaveVoiceNoteRef.current = handleSaveVoiceNote;
   }, [handleSaveVoiceNote]);
 
-  // Trata comandos de voz "salvar nota" / "próxima nota" falados ao final da frase
+  // Trata comandos de voz "salvar nota" / "próxima nota" / "apagar nota" falados ao final da frase
   useEffect(() => {
     voiceCommandHandlerRef.current = (
       command: VoiceEndCommand,
       text: string,
       durationSec: number,
     ) => {
+      if (command === 'delete') {
+        if (dictatingNoteId) {
+          const targetId = dictatingNoteId;
+          setDictatingNoteId(null);
+          dictationBaseTextRef.current = '';
+          handleDeleteNote(targetId);
+          playFeedbackSound('cancel', store.settings.soundFeedback);
+          return;
+        }
+
+        setIsEditingVoiceDraft(false);
+        setDraftText('');
+        setDraftImages([]);
+        playFeedbackSound('cancel', store.settings.soundFeedback);
+        showNotice('Nota apagada por comando de voz.');
+        return;
+      }
+
       if (dictatingNoteId) {
         const targetId = dictatingNoteId;
         const baseText = dictationBaseTextRef.current;
@@ -1213,6 +1237,7 @@ export default function App() {
     currentCreateFolderId,
     dictatingNoteId,
     draftImages,
+    handleDeleteNote,
     showNotice,
     speech,
     store.settings.soundFeedback,
@@ -1279,6 +1304,18 @@ export default function App() {
       playFeedbackSound('start', store.settings.soundFeedback);
     };
   }, [store.settings.soundFeedback]);
+
+  useEffect(() => {
+    standbyDeleteHandlerRef.current = () => {
+      if (!draftText.trim() && draftImages.length === 0) {
+        return;
+      }
+      setDraftText('');
+      setDraftImages([]);
+      playFeedbackSound('cancel', store.settings.soundFeedback);
+      showNotice('Nota apagada por comando de voz.');
+    };
+  }, [draftImages.length, draftText, showNotice, store.settings.soundFeedback]);
 
   // Mantém a escuta pela palavra-chave ativa quando o app está visível e ocioso
   useEffect(() => {
