@@ -1705,12 +1705,14 @@ export default function App() {
         onRenameTab={handleRenameTab}
         onDeleteTab={handleDeleteTab}
         onDropNoteOnTab={handleMoveNoteToFolder}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        isSettingsOpen={isSettingsOpen}
+        onOpenSettings={() => setIsSettingsOpen((open) => !open)}
         onNotify={showNotice}
       />
 
-      {/* Área de trabalho principal */}
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      {/* Área de trabalho principal + gaveta lateral de Ajustes empurrando as notas no desktop */}
+      <div className="relative flex min-h-0 flex-1 flex-row overflow-hidden">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {/* Área central rolável com as notas + avisos flutuando logo acima da barra fixa inferior */}
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
           <main
@@ -1897,24 +1899,25 @@ export default function App() {
             onPreviewImage={setLightboxImage}
           />
         </footer>
-      </div>
+        </div>
 
-      {/* Modal de Configurações sobreposto */}
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        settings={store.settings}
-        notes={activeNotes}
-        folders={folders}
-        storageSizeLabel={storageSizeLabel}
-        onClose={() => setIsSettingsOpen(false)}
-        onChangeLanguage={handleChangeLanguage}
-        onToggleSoundFeedback={handleToggleSoundFeedback}
-        onChangeSpeechRate={handleChangeSpeechRate}
-        onChangeAppearance={handleChangeAppearance}
-        onResetAppearance={handleResetAppearance}
-        onImportNotes={handleImportNotes}
-        onDeleteAllNotes={handleDeleteAllNotes}
-      />
+        {/* Painel lateral direito de Ajustes (empurra notas no desktop, desliza sem escurecer no celular) */}
+        <SettingsModal
+          isOpen={isSettingsOpen}
+          settings={store.settings}
+          notes={activeNotes}
+          folders={folders}
+          storageSizeLabel={storageSizeLabel}
+          onClose={() => setIsSettingsOpen(false)}
+          onChangeLanguage={handleChangeLanguage}
+          onToggleSoundFeedback={handleToggleSoundFeedback}
+          onChangeSpeechRate={handleChangeSpeechRate}
+          onChangeAppearance={handleChangeAppearance}
+          onResetAppearance={handleResetAppearance}
+          onImportNotes={handleImportNotes}
+          onDeleteAllNotes={handleDeleteAllNotes}
+        />
+      </div>
 
       {/* Visualizador de foto em tela cheia */}
       <ImageLightbox

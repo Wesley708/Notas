@@ -28,6 +28,7 @@ interface ChromeTabBarProps {
   onRenameTab: (id: string, name: string) => void;
   onDeleteTab: (id: string) => void;
   onDropNoteOnTab: (noteId: string, folderId: string | undefined) => void;
+  isSettingsOpen?: boolean;
   onOpenSettings: () => void;
   onNotify?: (message: string) => void;
 }
@@ -49,6 +50,7 @@ export function ChromeTabBar({
   onRenameTab,
   onDeleteTab,
   onDropNoteOnTab,
+  isSettingsOpen = false,
   onOpenSettings,
   onNotify,
 }: ChromeTabBarProps) {
@@ -652,11 +654,17 @@ export function ChromeTabBar({
           />
           <button
             type="button"
+            data-settings-toggle="true"
+            aria-expanded={isSettingsOpen}
             onClick={onOpenSettings}
-            aria-label="Abrir configurações"
+            aria-label={isSettingsOpen ? 'Fechar configurações' : 'Abrir configurações'}
             title="Configurações"
             style={{ height: `${controlHeight}px` }}
-            className="inline-flex min-w-[34px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-transparent px-2 text-[13px] font-medium text-[var(--vn-muted)] transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] sm:px-2.5 whitespace-nowrap"
+            className={`inline-flex min-w-[34px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] font-medium transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] sm:px-2.5 whitespace-nowrap ${
+              isSettingsOpen
+                ? 'bg-[var(--vn-surface-alt)] text-[var(--vn-text)]'
+                : 'bg-transparent text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
+            }`}
           >
             <SettingsIcon className="h-4 w-4 shrink-0" />
             <span className="hidden sm:inline">Ajustes</span>

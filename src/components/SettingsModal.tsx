@@ -150,6 +150,16 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const touchStartRef = useRef<{
+    x: number;
+    y: number;
+    time: number;
+    lastOffsetX: number;
+    locked: 'horizontal' | 'vertical' | null;
+  } | null>(null);
+  const [swipeOffsetX, setSwipeOffsetX] = useState(0);
+  const [isSwiping, setIsSwiping] = useState(false);
   const [activeTab, setActiveTab] = useState<SettingsTab>('colors');
   const [confirmingDeleteAll, setConfirmingDeleteAll] = useState(false);
   const [pasteImportOpen, setPasteImportOpen] = useState(false);
@@ -165,10 +175,15 @@ export function SettingsModal({
       setPasteImportOpen(false);
       setPasteImportText('');
       setFeedback(null);
+      setSwipeOffsetX(0);
+      setIsSwiping(false);
+      touchStartRef.current = null;
       return;
     }
 
-    closeButtonRef.current?.focus();
+    const focusTimer = window.setTimeout(() => {
+      closeButtonRef.current?.focus({ preventScroll: true });
+    }, 60);
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -181,13 +196,108 @@ export function SettingsModal({
       }
     };
 
+    const handlePointerDownOutside = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) {
+        return;
+      }
+      if (panelRef.current?.contains(target)) {
+        return;
+      }
+      if (target.closest('[data-settings-toggle="true"]')) {
+        return;
+      }
+      onClose();
+    };
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    document.addEventListener('pointerdown', handlePointerDownOutside);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('pointerdown', handlePointerDownOutside);
+    };
   }, [confirmingDeleteAll, isOpen, onClose]);
 
-  if (!isOpen) {
-    return null;
-  }
+  const handleTouchStart = (event: React.TouchEvent<HTMLElement>) => {
+    if (!isOpen || window.innerWidth >= 768) {
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (
+      target?.closest(
+        'input[type="range"], input[type="color"], select, textarea',
+      )
+    ) {
+      touchStartRef.current = null;
+      return;
+    }
+    const touch = event.touches[0];
+    if (!touch) {
+      return;
+    }
+    touchStartRef.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+      time: Date.now(),
+      lastOffsetX: 0,
+      locked: null,
+    };
+  };
+
+  const handleTouchMove = (event: React.TouchEvent<HTMLElement>) => {
+    const start = touchStartRef.current;
+    if (!start) {
+      return;
+    }
+    const touch = event.touches[0];
+    if (!touch) {
+      return;
+    }
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+
+    if (start.locked === null) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) {
+        return;
+      }
+      if (dx > 12 && dx > Math.abs(dy) * 1.4) {
+        start.locked = 'horizontal';
+        setIsSwiping(true);
+      } else {
+        start.locked = 'vertical';
+        return;
+      }
+    }
+
+    if (start.locked === 'horizontal') {
+      const clamped = Math.max(0, dx);
+      start.lastOffsetX = clamped;
+      setSwipeOffsetX(clamped);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || start.locked !== 'horizontal') {
+      setIsSwiping(false);
+      setSwipeOffsetX(0);
+      return;
+    }
+
+    const offset = start.lastOffsetX;
+    const elapsed = Math.max(1, Date.now() - start.time);
+    const velocity = offset / elapsed;
+    const shouldClose = offset > 85 || (velocity > 0.45 && offset > 40);
+
+    setIsSwiping(false);
+    setSwipeOffsetX(0);
+
+    if (shouldClose) {
+      onClose();
+    }
+  };
 
   const noteCount = notes.length;
   const { appearance } = settings;
@@ -428,26 +538,51 @@ export function SettingsModal({
   );
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 backdrop-blur-[2px] sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="settings-modal-title"
-      onClick={onClose}
-    >
-      <div
-        className="vn-animate-modal-in flex max-h-[88dvh] w-full max-w-[490px] flex-col overflow-hidden rounded-2xl border border-[var(--vn-border)] bg-[var(--vn-bg)] shadow-2xl shadow-black/50"
-        onClick={(event) => event.stopPropagation()}
+    <>
+      {/* Faixa transparente apenas no celular para fechar ao tocar fora sem escurecer as notas */}
+      {isOpen && (
+        <div
+          aria-hidden="true"
+          onClick={onClose}
+          className="fixed inset-0 z-40 bg-transparent md:hidden"
+        />
+      )}
+
+      <aside
+        ref={panelRef}
+        role="complementary"
+        aria-labelledby="settings-modal-title"
+        aria-hidden={!isOpen}
+        inert={!isOpen}
+        data-print-ignore="true"
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+        style={
+          isSwiping
+            ? {
+                transform: `translateX(${swipeOffsetX}px)`,
+                transition: 'none',
+              }
+            : undefined
+        }
+        className={`fixed inset-y-0 right-0 z-50 h-full w-[min(92vw,420px)] overflow-hidden bg-[var(--vn-bg)] transition-[width,transform,opacity,visibility] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none md:static md:z-auto md:h-full md:shrink-0 md:shadow-none ${
+          isOpen
+            ? 'visible translate-x-0 opacity-100 border-l border-[var(--vn-border-subtle)] shadow-[-8px_0_32px_rgba(0,0,0,0.28)] md:w-[420px]'
+            : 'invisible pointer-events-none translate-x-full opacity-0 border-l-0 shadow-none md:w-0 md:translate-x-0 md:opacity-0'
+        }`}
       >
-        {/* Cabeçalho fixo com abas sublinhadas */}
-        <div className="shrink-0 px-5 pt-5 sm:px-6">
-          <div className="flex items-center justify-between gap-4">
-            <h2
-              id="settings-modal-title"
-              className="text-[20px] font-bold leading-none tracking-[-0.03em] text-[var(--vn-text)]"
-            >
-              Configurações
-            </h2>
+        <div className="flex h-full w-full flex-col overflow-hidden md:w-[420px]">
+          {/* Cabeçalho fixo com indicador sutil de arraste no celular e abas sublinhadas */}
+          <div className="shrink-0 px-5 pt-4 sm:px-6 md:pt-5">
+            <div className="flex items-center justify-between gap-4">
+              <h2
+                id="settings-modal-title"
+                className="text-[20px] font-bold leading-none tracking-[-0.03em] text-[var(--vn-text)]"
+              >
+                Configurações
+              </h2>
             <button
               ref={closeButtonRef}
               type="button"
@@ -1414,7 +1549,8 @@ export function SettingsModal({
             </div>
           )}
         </div>
-      </div>
-    </div>
+        </div>
+      </aside>
+    </>
   );
 }
