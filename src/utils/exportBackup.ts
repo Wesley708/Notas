@@ -1,5 +1,16 @@
-import { Note, NoteFolder, NoteImage } from '../types/note';
-import { formatDuration, sortNotes } from './storage';
+import {
+  DEFAULT_SETTINGS,
+  Note,
+  NoteFolder,
+  NoteImage,
+  SpeechLanguage,
+  VozNotaSettings,
+} from '../types/note';
+import { sanitizeAppearance } from './appearance';
+import { createNoteId, formatDuration, sortNotes } from './storage';
+
+const MD_BACKUP_START = '<!-- VOZNOTA_BACKUP_START';
+const MD_BACKUP_END = 'VOZNOTA_BACKUP_END -->';
 
 function getTodayFileStamp(): string {
   const now = new Date();
@@ -22,14 +33,45 @@ function triggerDownload(blob: Blob, filename: string): void {
   }, 1000);
 }
 
+function sanitizeImportedSettings(raw: unknown): VozNotaSettings | undefined {
+  if (!raw || typeof raw !== 'object') {
+    return undefined;
+  }
+  const obj = raw as Record<string, unknown>;
+  const validLanguages: SpeechLanguage[] = ['pt-BR', 'en-US', 'es-ES'];
+  const language: SpeechLanguage =
+    typeof obj.language === 'string' &&
+    validLanguages.includes(obj.language as SpeechLanguage)
+      ? (obj.language as SpeechLanguage)
+      : DEFAULT_SETTINGS.language;
+  const soundFeedback =
+    typeof obj.soundFeedback === 'boolean'
+      ? obj.soundFeedback
+      : DEFAULT_SETTINGS.soundFeedback;
+  const speechRate =
+    typeof obj.speechRate === 'number' && Number.isFinite(obj.speechRate)
+      ? Math.min(2, Math.max(0.5, obj.speechRate))
+      : DEFAULT_SETTINGS.speechRate;
+  const appearance = sanitizeAppearance(obj.appearance);
+
+  return {
+    language,
+    soundFeedback,
+    speechRate,
+    appearance,
+  };
+}
+
 export function exportNotesAsJson(
   notes: Note[],
   folders: NoteFolder[] = [],
+  settings?: VozNotaSettings,
 ): void {
   const payload = {
     app: 'VozNota',
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
+    ...(settings ? { settings } : {}),
     folders,
     notes: sortNotes(notes),
   };
@@ -39,13 +81,31 @@ export function exportNotesAsJson(
   triggerDownload(blob, `voznota-backup-${getTodayFileStamp()}.json`);
 }
 
-export function exportNotesAsMarkdown(
+export function buildMarkdownBackup(
   notes: Note[],
   folders: NoteFolder[] = [],
-): void {
+  settings?: VozNotaSettings,
+): string {
   const folderMap = new Map(folders.map((folder) => [folder.id, folder.name]));
   const sorted = [...notes].sort((a, b) => b.createdAt - a.createdAt);
-  const lines: string[] = ['# VozNota — Notas exportadas', ''];
+  const lines: string[] = ['# VozNota — Notas e configurações exportadas', ''];
+
+  if (settings) {
+    const languageLabel: Record<SpeechLanguage, string> = {
+      'pt-BR': 'Português (Brasil)',
+      'en-US': 'English (US)',
+      'es-ES': 'Español (ES)',
+    };
+    lines.push('## Configurações', '');
+    lines.push(`- Idioma: ${languageLabel[settings.language] ?? settings.language}`);
+    lines.push(`- Sons de feedback: ${settings.soundFeedback ? 'Ativado' : 'Desativado'}`);
+    lines.push(`- Velocidade da leitura: ${settings.speechRate}×`);
+    lines.push(`- Guia inicial: ${settings.appearance.principalTabName}`);
+    lines.push(`- Tema: ${settings.appearance.themeId}`);
+    lines.push(`- Cor destaque: ${settings.appearance.accentColor}`);
+    lines.push(`- Fonte: ${settings.appearance.fontFamily} (${settings.appearance.fontSize}px)`);
+    lines.push('');
+  }
 
   if (sorted.length === 0) {
     lines.push('_Nenhuma nota registrada._');
@@ -100,16 +160,38 @@ export function exportNotesAsMarkdown(
     }
   }
 
-  const blob = new Blob([lines.join('\n')], {
+  // Bloco completo em comentário HTML (invisível na leitura) para importação fiel
+  const payload = {
+    app: 'VozNota',
+    version: 2,
+    exportedAt: new Date().toISOString(),
+    ...(settings ? { settings } : {}),
+    folders,
+    notes: sortNotes(notes),
+  };
+  const safeJson = JSON.stringify(payload).replace(/-->/g, '--\\u003e');
+  lines.push('', MD_BACKUP_START, safeJson, MD_BACKUP_END);
+
+  return lines.join('\n');
+}
+
+export function exportNotesAsMarkdown(
+  notes: Note[],
+  folders: NoteFolder[] = [],
+  settings?: VozNotaSettings,
+): void {
+  const markdown = buildMarkdownBackup(notes, folders, settings);
+  const blob = new Blob([markdown], {
     type: 'text/markdown;charset=utf-8',
   });
-  triggerDownload(blob, `voznota-notas-${getTodayFileStamp()}.md`);
+  triggerDownload(blob, `voznota-backup-${getTodayFileStamp()}.md`);
 }
 
 export interface ImportValidationResult {
   ok: boolean;
   notes: Note[];
   folders?: NoteFolder[];
+  settings?: VozNotaSettings;
   error?: string;
 }
 
@@ -189,7 +271,7 @@ export function parseImportedNotesJson(rawJson: string): ImportValidationResult 
     return {
       ok: false,
       notes: [],
-      error: 'Arquivo JSON inválido. Verifique o arquivo selecionado.',
+      error: 'Conteúdo JSON inválido. Verifique o arquivo ou texto colado.',
     };
   }
 
@@ -232,6 +314,11 @@ export function parseImportedNotesJson(rawJson: string): ImportValidationResult 
     }
   }
 
+  const settings =
+    parsed && typeof parsed === 'object'
+      ? sanitizeImportedSettings((parsed as Record<string, unknown>).settings)
+      : undefined;
+
   const validNotes: Note[] = [];
   for (const item of candidateList) {
     const note = normalizeImportedNote(item);
@@ -240,11 +327,11 @@ export function parseImportedNotesJson(rawJson: string): ImportValidationResult 
     }
   }
 
-  if (candidateList.length > 0 && validNotes.length === 0) {
+  if (candidateList.length > 0 && validNotes.length === 0 && !settings) {
     return {
       ok: false,
       notes: [],
-      error: 'Nenhuma nota válida foi encontrada neste arquivo.',
+      error: 'Nenhuma nota válida foi encontrada neste backup.',
     };
   }
 
@@ -252,5 +339,185 @@ export function parseImportedNotesJson(rawJson: string): ImportValidationResult 
     ok: true,
     notes: validNotes,
     ...(folders.length > 0 ? { folders } : {}),
+    ...(settings ? { settings } : {}),
   };
+}
+
+function parsePlainVozNotaMarkdown(rawMd: string): ImportValidationResult {
+  const lines = rawMd.replace(/\r\n/g, '\n').split('\n');
+  const notes: Note[] = [];
+  const foldersByName = new Map<string, NoteFolder>();
+
+  let currentDate: { day: number; month: number; year: number } | null = null;
+  let inSettingsSection = false;
+  let currentMeta: {
+    time?: string;
+    folderName?: string;
+    pinned?: boolean;
+    durationSec?: number | null;
+  } | null = null;
+  let currentBody: string[] = [];
+
+  const flushNote = () => {
+    if (!currentMeta) return;
+    const text = currentBody.join('\n').trim();
+    if (!text) {
+      currentMeta = null;
+      currentBody = [];
+      return;
+    }
+
+    let createdAt = Date.now();
+    if (currentDate) {
+      const [hh, mm] = (currentMeta.time ?? '12:00')
+        .split(':')
+        .map((n) => Number.parseInt(n, 10));
+      const d = new Date(
+        currentDate.year,
+        currentDate.month - 1,
+        currentDate.day,
+        Number.isFinite(hh) ? hh : 12,
+        Number.isFinite(mm) ? mm : 0,
+      );
+      if (!Number.isNaN(d.getTime())) {
+        createdAt = d.getTime();
+      }
+    }
+
+    let folderId: string | undefined;
+    if (currentMeta.folderName) {
+      const key = currentMeta.folderName.toLowerCase();
+      let folder = foldersByName.get(key);
+      if (!folder) {
+        folder = {
+          id: createNoteId(),
+          name: currentMeta.folderName.slice(0, 40),
+          createdAt,
+        };
+        foldersByName.set(key, folder);
+      }
+      folderId = folder.id;
+    }
+
+    notes.push({
+      id: createNoteId(),
+      text,
+      createdAt,
+      updatedAt: createdAt,
+      pinned: Boolean(currentMeta.pinned),
+      durationSec: currentMeta.durationSec ?? null,
+      ...(folderId ? { folderId } : {}),
+    });
+
+    currentMeta = null;
+    currentBody = [];
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('## ')) {
+      flushNote();
+      const heading = trimmed.slice(3).trim();
+      if (/^configura/i.test(heading)) {
+        inSettingsSection = true;
+        currentDate = null;
+        continue;
+      }
+      inSettingsSection = false;
+      const dateMatch = heading.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      if (dateMatch) {
+        currentDate = {
+          day: Number.parseInt(dateMatch[1], 10),
+          month: Number.parseInt(dateMatch[2], 10),
+          year: Number.parseInt(dateMatch[3], 10),
+        };
+      }
+      continue;
+    }
+
+    if (inSettingsSection) {
+      continue;
+    }
+
+    const metaMatch = line.match(/^-\s+\*\*(.+?)\*\*\s*$/);
+    if (metaMatch) {
+      flushNote();
+      const parts = metaMatch[1].split('·').map((part) => part.trim());
+      const meta: {
+        time?: string;
+        folderName?: string;
+        pinned?: boolean;
+        durationSec?: number | null;
+      } = { durationSec: null };
+
+      for (const part of parts) {
+        if (/^\d{2}:\d{2}$/.test(part)) {
+          meta.time = part;
+        } else if (/^Pasta:\s*/i.test(part)) {
+          meta.folderName = part.replace(/^Pasta:\s*/i, '').trim();
+        } else if (/^Fixada$/i.test(part)) {
+          meta.pinned = true;
+        } else if (/^voz\s+\d+:\d{2}$/i.test(part)) {
+          const matchDur = part.match(/(\d+):(\d{2})/);
+          if (matchDur) {
+            meta.durationSec =
+              Number.parseInt(matchDur[1], 10) * 60 +
+              Number.parseInt(matchDur[2], 10);
+          }
+        }
+      }
+      currentMeta = meta;
+      continue;
+    }
+
+    if (currentMeta) {
+      currentBody.push(line.startsWith('  ') ? line.slice(2) : line);
+    }
+  }
+
+  flushNote();
+
+  if (notes.length === 0) {
+    return {
+      ok: false,
+      notes: [],
+      error:
+        'Não encontramos notas nem configurações válidas nesse Markdown. Use um backup .md exportado pelo VozNota.',
+    };
+  }
+
+  const folders = Array.from(foldersByName.values());
+  return {
+    ok: true,
+    notes,
+    ...(folders.length > 0 ? { folders } : {}),
+  };
+}
+
+export function parseImportedBackup(rawContent: string): ImportValidationResult {
+  const trimmed = rawContent.trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      notes: [],
+      error: 'Cole o conteúdo do backup .md ou .json antes de importar.',
+    };
+  }
+
+  const startIdx = trimmed.indexOf(MD_BACKUP_START);
+  if (startIdx !== -1) {
+    const endIdx = trimmed.indexOf(MD_BACKUP_END, startIdx + MD_BACKUP_START.length);
+    if (endIdx !== -1) {
+      const jsonBlock = trimmed
+        .slice(startIdx + MD_BACKUP_START.length, endIdx)
+        .trim();
+      return parseImportedNotesJson(jsonBlock);
+    }
+  }
+
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    return parseImportedNotesJson(trimmed);
+  }
+
+  return parsePlainVozNotaMarkdown(trimmed);
 }

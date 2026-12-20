@@ -20,6 +20,7 @@ import {
   CopyIcon,
   GripIcon,
   ImageIcon,
+  MicIcon,
   PinFilledIcon,
   PinOutlineIcon,
   ScissorsIcon,
@@ -37,6 +38,8 @@ interface NoteCardProps {
   isDragged?: boolean;
   dropPosition?: 'before' | 'after' | null;
   isSpeaking?: boolean;
+  isDictating?: boolean;
+  dictationInterimText?: string;
   onSaveEdit: (id: string, text: string, images?: NoteImage[]) => void;
   onTogglePin: (id: string) => void;
   onDelete: (id: string) => void;
@@ -44,6 +47,7 @@ interface NoteCardProps {
   onTagClick: (tag: string) => void;
   onPreviewImage: (image: NoteImage) => void;
   onToggleSpeak?: (id: string, text: string) => void;
+  onToggleDictate?: (id: string, currentText: string) => void;
   onCopyError?: (message: string) => void;
   onDragStartNote?: (id: string) => void;
   onDragEndNote?: () => void;
@@ -114,6 +118,8 @@ export function NoteCard({
   isDragged = false,
   dropPosition = null,
   isSpeaking = false,
+  isDictating = false,
+  dictationInterimText = '',
   onSaveEdit,
   onTogglePin,
   onDelete,
@@ -121,6 +127,7 @@ export function NoteCard({
   onTagClick,
   onPreviewImage,
   onToggleSpeak,
+  onToggleDictate,
   onCopyError,
   onDragStartNote,
   onDragEndNote,
@@ -506,7 +513,10 @@ export function NoteCard({
         borderRadius: `${appearance.cardRadius}px`,
         borderWidth: `${appearance.cardBorderWidth}px`,
         borderStyle: isDragged ? 'dashed' : 'solid',
-        borderColor: isFocused || isDragged ? 'var(--vn-accent)' : 'var(--vn-border)',
+        borderColor:
+          isFocused || isDragged || isDictating
+            ? 'var(--vn-accent)'
+            : 'var(--vn-border)',
         backgroundColor: 'var(--vn-card)',
         boxShadow: getCardShadowCss(appearance.cardShadow),
       }}
@@ -622,6 +632,42 @@ export function NoteCard({
           >
             <ScissorsIcon className="h-3.5 w-3.5" />
           </button>
+
+          {onToggleDictate && (
+            <button
+              type="button"
+              onClick={() => {
+                flushPendingSave(draftText);
+                onToggleDictate(note.id, draftText);
+              }}
+              aria-pressed={isDictating}
+              aria-label={
+                isDictating
+                  ? 'Parar ditado nesta nota'
+                  : 'Gravar áudio nesta nota'
+              }
+              title={isDictating ? 'Parar ditado' : 'Ditar áudio nesta nota'}
+              style={
+                isDictating
+                  ? {
+                      backgroundColor: 'var(--vn-accent-soft)',
+                      color: 'var(--vn-accent)',
+                    }
+                  : undefined
+              }
+              className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors duration-150 ${
+                isDictating
+                  ? ''
+                  : 'text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
+              }`}
+            >
+              {isDictating ? (
+                <StopSquareIcon className="h-3.5 w-3.5" />
+              ) : (
+                <MicIcon className="h-3.5 w-3.5" />
+              )}
+            </button>
+          )}
 
           {onToggleSpeak && (
             <button
@@ -786,7 +832,27 @@ export function NoteCard({
           </div>
         )}
 
-        {showSearchHighlight ? (
+        {isDictating ? (
+          <div
+            onClick={() => onToggleDictate?.(note.id, note.text)}
+            style={{ ...textStyle, color: 'var(--vn-text)' }}
+            className="min-h-[24px] cursor-pointer whitespace-pre-wrap break-words py-0.5"
+            title="Clique para parar o ditado"
+          >
+            {note.text && <span>{note.text}</span>}
+            {note.text && dictationInterimText && ' '}
+            {dictationInterimText && (
+              <span className="italic text-[var(--vn-muted)]">
+                {dictationInterimText}
+              </span>
+            )}
+            {!note.text && !dictationInterimText && (
+              <span className="italic text-[var(--vn-muted)] opacity-75">
+                Ouvindo... fale agora
+              </span>
+            )}
+          </div>
+        ) : showSearchHighlight ? (
           <div
             role="button"
             tabIndex={0}

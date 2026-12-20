@@ -21,9 +21,10 @@ import {
   TIMESTAMP_POSITION_OPTIONS,
 } from '../utils/appearance';
 import {
+  buildMarkdownBackup,
   exportNotesAsJson,
   exportNotesAsMarkdown,
-  parseImportedNotesJson,
+  parseImportedBackup,
 } from '../utils/exportBackup';
 import { formatNoteCount } from '../utils/storage';
 import { ChevronDownIcon, CloseIcon, TrashIcon } from './Icons';
@@ -40,7 +41,11 @@ interface SettingsModalProps {
   onChangeSpeechRate: (rate: number) => void;
   onChangeAppearance: (patch: Partial<AppearanceSettings>) => void;
   onResetAppearance: () => void;
-  onImportNotes: (notes: Note[], folders?: NoteFolder[]) => number;
+  onImportNotes: (
+    notes: Note[],
+    folders?: NoteFolder[],
+    settings?: VozNotaSettings,
+  ) => { addedNotes: number; addedFolders: number; restoredSettings: boolean };
   onDeleteAllNotes: () => void;
 }
 
@@ -71,6 +76,8 @@ export function SettingsModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [activeTab, setActiveTab] = useState<SettingsTab>('colors');
   const [confirmingDeleteAll, setConfirmingDeleteAll] = useState(false);
+  const [pasteImportOpen, setPasteImportOpen] = useState(false);
+  const [pasteImportText, setPasteImportText] = useState('');
   const [feedback, setFeedback] = useState<{
     tone: 'success' | 'error';
     text: string;
@@ -79,6 +86,8 @@ export function SettingsModal({
   useEffect(() => {
     if (!isOpen) {
       setConfirmingDeleteAll(false);
+      setPasteImportOpen(false);
+      setPasteImportText('');
       setFeedback(null);
       return;
     }
@@ -139,20 +148,89 @@ export function SettingsModal({
     });
   };
 
+  const applyImportedContent = (raw: string) => {
+    const result = parseImportedBackup(raw);
+
+    if (!result.ok) {
+      setFeedback({
+        tone: 'error',
+        text: result.error ?? 'Não foi possível importar este conteúdo.',
+      });
+      return false;
+    }
+
+    const { addedNotes, addedFolders, restoredSettings } = onImportNotes(
+      result.notes,
+      result.folders,
+      result.settings,
+    );
+
+    const parts: string[] = [];
+    if (addedNotes > 0) {
+      parts.push(
+        addedNotes === 1 ? '1 nota' : `${addedNotes} notas`,
+      );
+    }
+    if (addedFolders > 0) {
+      parts.push(
+        addedFolders === 1 ? '1 guia' : `${addedFolders} guias`,
+      );
+    }
+    if (restoredSettings) {
+      parts.push('configurações');
+    }
+
+    if (parts.length === 0) {
+      setFeedback({
+        tone: 'success',
+        text: 'Nenhuma novidade para restaurar (tudo já estava importado).',
+      });
+    } else {
+      setFeedback({
+        tone: 'success',
+        text: `Restaurado: ${parts.join(', ')}.`,
+      });
+    }
+    return true;
+  };
+
   const handleExportJson = () => {
-    exportNotesAsJson(notes, folders);
+    exportNotesAsJson(notes, folders, settings);
     setFeedback({
       tone: 'success',
-      text: `Backup JSON baixado (${formatNoteCount(noteCount)}).`,
+      text: `Backup JSON completo baixado (${formatNoteCount(noteCount)} + configurações).`,
     });
   };
 
   const handleExportMarkdown = () => {
-    exportNotesAsMarkdown(notes, folders);
+    exportNotesAsMarkdown(notes, folders, settings);
     setFeedback({
       tone: 'success',
-      text: `Arquivo Markdown baixado (${formatNoteCount(noteCount)}).`,
+      text: `Arquivo .md completo baixado (${formatNoteCount(noteCount)} + configurações).`,
     });
+  };
+
+  const handleCopyMarkdown = async () => {
+    const md = buildMarkdownBackup(notes, folders, settings);
+    try {
+      await navigator.clipboard.writeText(md);
+      setFeedback({
+        tone: 'success',
+        text: 'Backup .md copiado! Cole em outro navegador para importar tudo.',
+      });
+    } catch {
+      setFeedback({
+        tone: 'error',
+        text: 'Não foi possível copiar automaticamente. Use Exportar (.md).',
+      });
+    }
+  };
+
+  const handleImportPasted = () => {
+    if (applyImportedContent(pasteImportText)) {
+      setPasteImportText('');
+      setPasteImportOpen(false);
+    }
   };
 
   const handleTriggerImport = () => {
@@ -170,31 +248,7 @@ export function SettingsModal({
     const reader = new FileReader();
     reader.onload = () => {
       const raw = typeof reader.result === 'string' ? reader.result : '';
-      const result = parseImportedNotesJson(raw);
-
-      if (!result.ok) {
-        setFeedback({
-          tone: 'error',
-          text: result.error ?? 'Não foi possível importar este arquivo.',
-        });
-        return;
-      }
-
-      const addedCount = onImportNotes(result.notes, result.folders);
-      if (addedCount === 0) {
-        setFeedback({
-          tone: 'success',
-          text: 'Nenhuma nota nova para restaurar (IDs já existentes).',
-        });
-      } else {
-        setFeedback({
-          tone: 'success',
-          text:
-            addedCount === 1
-              ? '1 nota restaurada com sucesso.'
-              : `${addedCount} notas restauradas com sucesso.`,
-        });
-      }
+      applyImportedContent(raw);
     };
     reader.onerror = () => {
       setFeedback({
@@ -1443,31 +1497,101 @@ export function SettingsModal({
                 Backup e exportação
               </h3>
               <div className="flex flex-col gap-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExportMarkdown}
+                    className="flex min-h-[42px] items-center justify-center rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-3 text-sm font-medium text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:bg-[var(--vn-surface-alt)]"
+                  >
+                    Exportar (.md)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyMarkdown()}
+                    className="flex min-h-[42px] items-center justify-center rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-3 text-sm font-medium text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:bg-[var(--vn-surface-alt)]"
+                  >
+                    Copiar (.md)
+                  </button>
+                </div>
+
                 <button
                   type="button"
-                  onClick={handleExportJson}
+                  onClick={() => {
+                    setFeedback(null);
+                    setPasteImportOpen((open) => !open);
+                  }}
+                  style={
+                    pasteImportOpen
+                      ? {
+                          borderColor: 'var(--vn-accent)',
+                          backgroundColor: 'var(--vn-accent-soft)',
+                          color: 'var(--vn-accent)',
+                        }
+                      : undefined
+                  }
                   className="flex min-h-[42px] w-full items-center justify-center rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-4 text-sm font-medium text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:bg-[var(--vn-surface-alt)]"
                 >
-                  Exportar (.json)
+                  Colar .md para importar
                 </button>
-                <button
-                  type="button"
-                  onClick={handleTriggerImport}
-                  className="flex min-h-[42px] w-full items-center justify-center rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-4 text-sm font-medium text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:bg-[var(--vn-surface-alt)]"
-                >
-                  Importar (.json)
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExportMarkdown}
-                  className="flex min-h-[42px] w-full items-center justify-center rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-4 text-sm font-medium text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:bg-[var(--vn-surface-alt)]"
-                >
-                  Exportar (.md)
-                </button>
+
+                {pasteImportOpen && (
+                  <div className="vn-animate-fade-up space-y-2 rounded-xl border border-[var(--vn-border)] bg-[var(--vn-bg)] p-3">
+                    <textarea
+                      rows={5}
+                      value={pasteImportText}
+                      onChange={(event) => setPasteImportText(event.target.value)}
+                      placeholder="Cole aqui o conteúdo do backup .md (ou .json)..."
+                      aria-label="Colar conteúdo Markdown para importar"
+                      className="vn-scroll w-full resize-y rounded-lg border border-[var(--vn-border)] bg-[var(--vn-input-bg)] p-2.5 text-xs leading-relaxed text-[var(--vn-text)] placeholder:text-[var(--vn-muted)] placeholder:opacity-70 focus:border-[var(--vn-accent)] focus:outline-none"
+                    />
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPasteImportText('');
+                          setPasteImportOpen(false);
+                        }}
+                        className="min-h-[34px] rounded-lg border border-[var(--vn-border)] px-3 text-xs font-medium text-[var(--vn-muted)] hover:text-[var(--vn-text)]"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleImportPasted}
+                        disabled={!pasteImportText.trim()}
+                        style={{
+                          backgroundColor: 'var(--vn-accent)',
+                          color: 'var(--vn-accent-ink)',
+                        }}
+                        className="min-h-[34px] rounded-lg px-3.5 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        Importar tudo
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleTriggerImport}
+                    className="flex min-h-[42px] items-center justify-center rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-3 text-xs font-medium text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:bg-[var(--vn-surface-alt)]"
+                  >
+                    Importar arquivo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportJson}
+                    className="flex min-h-[42px] items-center justify-center rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-3 text-xs font-medium text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:bg-[var(--vn-surface-alt)]"
+                  >
+                    Exportar (.json)
+                  </button>
+                </div>
+
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".json,application/json"
+                  accept=".md,.markdown,.json,text/markdown,application/json"
                   onChange={handleFileChange}
                   className="hidden"
                   aria-hidden="true"

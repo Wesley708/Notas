@@ -50,6 +50,8 @@ export default function App() {
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isEditingVoiceDraft, setIsEditingVoiceDraft] = useState(false);
+  const [dictatingNoteId, setDictatingNoteId] = useState<string | null>(null);
+  const dictationBaseTextRef = useRef('');
   const [draftText, setDraftText] = useState('');
   const [draftImages, setDraftImages] = useState<NoteImage[]>([]);
   const [lightboxImage, setLightboxImage] = useState<NoteImage | null>(null);
@@ -331,8 +333,101 @@ export default function App() {
     [],
   );
 
+  const joinDictatedText = (base: string, spoken: string) => {
+    const a = base.trim();
+    const b = spoken.trim();
+    if (!a) return b;
+    if (!b) return a;
+    return `${a} ${b}`;
+  };
+
+  // Mantém o texto falado salvo em tempo real dentro da nota em ditado
+  useEffect(() => {
+    if (!dictatingNoteId) {
+      return;
+    }
+    const merged = joinDictatedText(
+      dictationBaseTextRef.current,
+      speech.finalText,
+    );
+    setStore((prev) => ({
+      ...prev,
+      notes: prev.notes.map((note) =>
+        note.id === dictatingNoteId && note.text !== merged
+          ? { ...note, text: merged, updatedAt: Date.now() }
+          : note,
+      ),
+    }));
+  }, [dictatingNoteId, speech.finalText]);
+
+  // Se o navegador encerrar a escuta sozinho, finaliza o estado de ditado da nota
+  useEffect(() => {
+    if (dictatingNoteId && !speech.isRecording && !speech.isPaused) {
+      setDictatingNoteId(null);
+      dictationBaseTextRef.current = '';
+    }
+  }, [dictatingNoteId, speech.isPaused, speech.isRecording]);
+
+  const stopNoteDictation = useCallback(() => {
+    if (!dictatingNoteId) {
+      return;
+    }
+    const targetId = dictatingNoteId;
+    const baseText = dictationBaseTextRef.current;
+    const { text } = speech.stop();
+    const merged = joinDictatedText(baseText, text);
+    setDictatingNoteId(null);
+    dictationBaseTextRef.current = '';
+    setStore((prev) => ({
+      ...prev,
+      notes: prev.notes.map((note) =>
+        note.id === targetId
+          ? { ...note, text: merged, updatedAt: Date.now() }
+          : note,
+      ),
+    }));
+    playFeedbackSound('save', store.settings.soundFeedback);
+  }, [dictatingNoteId, speech, store.settings.soundFeedback]);
+
+  const handleToggleDictateNote = useCallback(
+    (noteId: string, currentText: string) => {
+      if (dictatingNoteId === noteId) {
+        stopNoteDictation();
+        return;
+      }
+
+      if (dictatingNoteId) {
+        stopNoteDictation();
+      } else if (speech.isRecording || speech.isPaused) {
+        speech.cancel();
+      }
+
+      speechSynth.stopSpeaking();
+      dictationBaseTextRef.current = currentText.trim();
+      const started = speech.start();
+      if (started) {
+        setDictatingNoteId(noteId);
+        playFeedbackSound('start', store.settings.soundFeedback);
+      } else {
+        dictationBaseTextRef.current = '';
+      }
+    },
+    [
+      dictatingNoteId,
+      speech,
+      speechSynth,
+      stopNoteDictation,
+      store.settings.soundFeedback,
+    ],
+  );
+
   const queueRemoveNote = useCallback(
     (id: string, reason: 'delete' | 'cut') => {
+      if (dictatingNoteId === id) {
+        speech.cancel();
+        setDictatingNoteId(null);
+        dictationBaseTextRef.current = '';
+      }
       if (speechSynth.speakingNoteId === id) {
         speechSynth.stopSpeaking();
       }
@@ -356,7 +451,7 @@ export default function App() {
         commitDeleteNote(id);
       }, 5000);
     },
-    [commitDeleteNote, speechSynth],
+    [commitDeleteNote, dictatingNoteId, speech, speechSynth],
   );
 
   const handleDeleteNote = useCallback(
@@ -502,7 +597,11 @@ export default function App() {
   );
 
   const handleImportNotes = useCallback(
-    (incomingNotes: Note[], incomingFolders?: NoteFolder[]): number => {
+    (
+      incomingNotes: Note[],
+      incomingFolders?: NoteFolder[],
+      incomingSettings?: VozNotaStorage['settings'],
+    ): { addedNotes: number; addedFolders: number; restoredSettings: boolean } => {
       const existingIds = new Set(store.notes.map((note) => note.id));
       const newNotes: Note[] = [];
 
@@ -524,9 +623,11 @@ export default function App() {
         }
       }
 
-      if (newNotes.length > 0 || newFolders.length > 0) {
+      const restoredSettings = Boolean(incomingSettings);
+      if (newNotes.length > 0 || newFolders.length > 0 || restoredSettings) {
         setStore((prev) => ({
           ...prev,
+          ...(incomingSettings ? { settings: incomingSettings } : {}),
           ...(newFolders.length > 0
             ? { folders: [...(prev.folders ?? []), ...newFolders] }
             : {}),
@@ -534,7 +635,11 @@ export default function App() {
         }));
       }
 
-      return newNotes.length;
+      return {
+        addedNotes: newNotes.length,
+        addedFolders: newFolders.length,
+        restoredSettings,
+      };
     },
     [store.folders, store.notes],
   );
@@ -1144,6 +1249,9 @@ export default function App() {
   };
 
   const startVoiceFromGesture = useCallback(() => {
+    if (dictatingNoteId) {
+      stopNoteDictation();
+    }
     if (hasPendingVoiceDraft && !isVoiceSessionActive) {
       showNotice(
         'Salve ou descarte o rascunho de voz pendente antes de gravar novamente.',
@@ -1158,11 +1266,13 @@ export default function App() {
     }
     return started;
   }, [
+    dictatingNoteId,
     hasPendingVoiceDraft,
     isVoiceSessionActive,
     showNotice,
     speech,
     speechSynth,
+    stopNoteDictation,
     store.settings.soundFeedback,
   ]);
 
@@ -1325,6 +1435,11 @@ export default function App() {
 
       // Ctrl + Enter / Cmd + Enter: salvar nota atual imediatamente
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+        if (dictatingNoteId) {
+          event.preventDefault();
+          stopNoteDictation();
+          return;
+        }
         if (isVoiceSessionActive || hasPendingVoiceDraft || isEditingVoiceDraft) {
           event.preventDefault();
           handleSaveVoiceNote();
@@ -1339,6 +1454,11 @@ export default function App() {
 
       // Esc: sair da edição de rascunho ou cancelar gravação/limpar rascunho
       if (event.key === 'Escape') {
+        if (dictatingNoteId) {
+          event.preventDefault();
+          stopNoteDictation();
+          return;
+        }
         if (isEditingVoiceDraft) {
           event.preventDefault();
           handleFinishEditVoiceDraft();
@@ -1380,6 +1500,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, [
     contextMenu,
+    dictatingNoteId,
     draftImages.length,
     draftText,
     handleDiscardVoiceNote,
@@ -1394,6 +1515,7 @@ export default function App() {
     lightboxImage,
     speech,
     startVoiceFromGesture,
+    stopNoteDictation,
   ]);
 
   const handleChangeLanguage = (language: SpeechLanguage) => {
@@ -1645,6 +1767,10 @@ export default function App() {
                         dropTarget?.id === note.id ? dropTarget.position : null
                       }
                       isSpeaking={speechSynth.speakingNoteId === note.id}
+                      isDictating={dictatingNoteId === note.id}
+                      dictationInterimText={
+                        dictatingNoteId === note.id ? speech.interimText : ''
+                      }
                       onSaveEdit={handleSaveEditNote}
                       onTogglePin={handleTogglePinNote}
                       onDelete={handleDeleteNote}
@@ -1652,6 +1778,7 @@ export default function App() {
                       onTagClick={handleTagClick}
                       onPreviewImage={setLightboxImage}
                       onToggleSpeak={speechSynth.toggleSpeakNote}
+                      onToggleDictate={handleToggleDictateNote}
                       onCopyError={showNotice}
                       onDragStartNote={handleDragStartNote}
                       onDragEndNote={handleDragEndNote}
@@ -1701,16 +1828,16 @@ export default function App() {
               appearance={store.settings.appearance}
               draftText={draftText}
               draftImages={draftImages}
-              isVoiceSessionActive={isVoiceSessionActive}
-              isRecording={speech.isRecording}
-              isPaused={speech.isPaused}
+              isVoiceSessionActive={dictatingNoteId === null && isVoiceSessionActive}
+              isRecording={dictatingNoteId === null && speech.isRecording}
+              isPaused={dictatingNoteId === null && speech.isPaused}
               isSpeechSupported={speech.isSupported}
-              isEditingVoiceDraft={isEditingVoiceDraft}
-              hasPendingVoiceDraft={hasPendingVoiceDraft}
+              isEditingVoiceDraft={dictatingNoteId === null && isEditingVoiceDraft}
+              hasPendingVoiceDraft={dictatingNoteId === null && hasPendingVoiceDraft}
               elapsedSec={elapsedSec}
               levels={audioVisualizer.levels}
-              finalText={speech.finalText}
-              interimText={speech.interimText}
+              finalText={dictatingNoteId === null ? speech.finalText : ''}
+              interimText={dictatingNoteId === null ? speech.interimText : ''}
               composerInputRef={composerInputRef}
               onChangeDraftText={handleChangeDraftText}
               onComposerKeyDown={handleComposerKeyDown}
