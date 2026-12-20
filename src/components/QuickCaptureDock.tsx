@@ -163,6 +163,30 @@ export function QuickCaptureDock({
   const inlineIconBtnClass =
     'flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--vn-muted)] transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]';
 
+  const dockWidthStyle: React.CSSProperties = {
+    maxWidth: `${appearance.composerWidthPercent}%`,
+    marginInline: 'auto',
+  };
+  const dockPaddingStyle: React.CSSProperties = {
+    ...dockWidthStyle,
+    paddingTop: `${appearance.bottomBarPaddingY}px`,
+    paddingBottom: `max(${appearance.bottomBarPaddingY}px, env(safe-area-inset-bottom))`,
+  };
+  const composerPillStyle: React.CSSProperties = {
+    backgroundColor: 'var(--vn-input-bg)',
+    borderRadius: `${appearance.composerRadius}px`,
+    minHeight: `${appearance.composerMinHeight}px`,
+  };
+  const actionButtonSize = appearance.micButtonSize;
+  const actionButtonStyle: React.CSSProperties = {
+    width: `${actionButtonSize}px`,
+    height: `${actionButtonSize}px`,
+  };
+  const actionIconPx = Math.round(
+    Math.min(28, Math.max(16, actionButtonSize * 0.44)),
+  );
+  const voicePreviewRadius = Math.min(24, Math.max(6, appearance.composerRadius));
+
   if (showVoiceMode) {
     return (
       <section
@@ -171,7 +195,10 @@ export function QuickCaptureDock({
         className="vn-animate-fade-up w-full border-t border-[var(--vn-border-subtle)] bg-[var(--vn-bg)]"
       >
         {/* Prévia da transcrição ao vivo ou edição */}
-        <div className="w-full px-3 pt-2.5 pb-1 sm:px-4">
+        <div
+          style={dockWidthStyle}
+          className="w-full px-3 pt-2.5 pb-1 sm:px-4"
+        >
           {hasImages && (
             <div className="mb-2">
               {renderThumbnailStrip()}
@@ -179,7 +206,13 @@ export function QuickCaptureDock({
           )}
 
           {isEditingVoiceDraft ? (
-            <div className="rounded-2xl bg-[var(--vn-card)] px-3.5 py-2.5">
+            <div
+              style={{
+                backgroundColor: 'var(--vn-input-bg)',
+                borderRadius: `${voicePreviewRadius}px`,
+              }}
+              className="px-3.5 py-2.5"
+            >
               <div className="mb-1 flex items-center justify-between gap-2">
                 <span className="text-[13px] font-medium text-[var(--vn-muted)]">
                   Edite antes de enviar
@@ -200,7 +233,8 @@ export function QuickCaptureDock({
                 onChange={(event) => onChangeDraftText(event.target.value)}
                 onPaste={onComposerPaste}
                 placeholder="Corrija o texto transcrito..."
-                className="vn-scroll w-full resize-none bg-transparent text-[15px] leading-relaxed text-[var(--vn-text)] placeholder:text-[var(--vn-muted)] placeholder:opacity-70 focus:outline-none"
+                style={{ fontSize: `${appearance.composerFontSize}px` }}
+                className="vn-scroll w-full resize-none bg-transparent leading-relaxed text-[var(--vn-text)] placeholder:text-[var(--vn-muted)] placeholder:opacity-70 focus:outline-none"
               />
             </div>
           ) : (
@@ -216,7 +250,11 @@ export function QuickCaptureDock({
               role="button"
               tabIndex={0}
               aria-label="Toque para pausar e editar o texto transcrito"
-              className="vn-scroll max-h-28 min-h-[34px] w-full cursor-text overflow-y-auto rounded-2xl bg-[var(--vn-card)] px-3.5 py-2 text-[14px] leading-relaxed transition-colors duration-150 hover:bg-[var(--vn-card-hover)]"
+              style={{
+                backgroundColor: 'var(--vn-input-bg)',
+                borderRadius: `${voicePreviewRadius}px`,
+              }}
+              className="vn-scroll max-h-28 min-h-[34px] w-full cursor-text overflow-y-auto px-3.5 py-2 text-[14px] leading-relaxed transition-opacity duration-150 hover:opacity-95"
             >
               {hasVoiceText ? (
                 <p className="whitespace-pre-wrap break-words">
@@ -248,7 +286,10 @@ export function QuickCaptureDock({
         </div>
 
         {/* Linha de gravação estilo WhatsApp */}
-        <div className="flex w-full items-center gap-2 px-2.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:gap-2.5 sm:px-4 sm:pb-2.5">
+        <div
+          style={dockPaddingStyle}
+          className="flex w-full items-center gap-2 px-2.5 sm:gap-2.5 sm:px-4"
+        >
           <button
             type="button"
             onClick={onDiscardVoiceNote}
@@ -260,7 +301,8 @@ export function QuickCaptureDock({
           </button>
 
           <div
-            className="flex h-12 min-w-0 flex-1 items-center gap-2.5 rounded-full bg-[var(--vn-card)] pl-3.5 pr-2"
+            style={composerPillStyle}
+            className="flex min-w-0 flex-1 items-center gap-2.5 pl-3.5 pr-2"
             role="timer"
             aria-live="off"
             aria-label={`Tempo gravado ${formatTimer(elapsedSec)}`}
@@ -323,18 +365,25 @@ export function QuickCaptureDock({
             style={
               canSaveVoice
                 ? {
+                    ...actionButtonStyle,
                     backgroundColor: 'var(--vn-accent)',
                     color: 'var(--vn-accent-ink)',
                   }
-                : undefined
+                : {
+                    ...actionButtonStyle,
+                    backgroundColor: 'var(--vn-input-bg)',
+                  }
             }
-            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-[transform,opacity,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`flex shrink-0 items-center justify-center rounded-full transition-[transform,opacity,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               canSaveVoice
                 ? 'cursor-pointer shadow-[0_2px_8px_rgba(0,0,0,0.28)] hover:brightness-105 active:scale-95'
-                : 'cursor-not-allowed bg-[var(--vn-card)] text-[var(--vn-muted)] opacity-50'
+                : 'cursor-not-allowed text-[var(--vn-muted)] opacity-50'
             }`}
           >
-            <SendIcon className="h-5 w-5 translate-x-[1px]" />
+            <SendIcon
+              style={{ width: `${actionIconPx}px`, height: `${actionIconPx}px` }}
+              className="translate-x-[1px]"
+            />
           </button>
         </div>
       </section>
@@ -346,15 +395,18 @@ export function QuickCaptureDock({
       aria-label="Criar nova nota"
       className="w-full bg-[var(--vn-bg)]"
     >
-      {renderThumbnailStrip()}
+      <div style={dockWidthStyle} className="w-full">
+        {renderThumbnailStrip()}
+      </div>
 
-      {/* Barra estilo WhatsApp: pílula de texto à esquerda + botão redondo verde à direita */}
-      <div className="flex w-full items-end gap-2 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:gap-2.5 sm:px-4 sm:pb-2.5">
+      {/* Barra estilo WhatsApp: pílula de texto à esquerda + botão redondo de destaque à direita */}
+      <div
+        style={dockPaddingStyle}
+        className="flex w-full items-end gap-2 px-2.5 sm:gap-2.5 sm:px-4"
+      >
         <div
-          style={{
-            borderRadius: `${Math.max(22, appearance.composerRadius + 10)}px`,
-          }}
-          className="flex min-h-[48px] min-w-0 flex-1 items-end gap-1 bg-[var(--vn-card)] py-1.5 pl-4 pr-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.22)] transition-[box-shadow,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-within:ring-1 focus-within:ring-[var(--vn-border)]"
+          style={composerPillStyle}
+          className="flex min-w-0 flex-1 items-end gap-1 py-1.5 pl-4 pr-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.22)] transition-[box-shadow,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-within:ring-1 focus-within:ring-[var(--vn-border)]"
         >
           <label htmlFor="voznota-composer-input" className="sr-only">
             Escrever nova nota ou colar foto
@@ -369,7 +421,7 @@ export function QuickCaptureDock({
             onPaste={onComposerPaste}
             placeholder="Nota ou mensagem..."
             style={{
-              fontSize: `${Math.max(15, appearance.composerFontSize)}px`,
+              fontSize: `${appearance.composerFontSize}px`,
             }}
             className="vn-scroll my-auto max-h-36 min-h-[24px] w-full resize-none bg-transparent py-1 leading-[1.35] text-[var(--vn-text)] placeholder:text-[var(--vn-muted)] placeholder:opacity-75 focus:outline-none"
           />
@@ -404,12 +456,16 @@ export function QuickCaptureDock({
             aria-label="Salvar nota"
             title="Salvar nota (Enter)"
             style={{
+              ...actionButtonStyle,
               backgroundColor: 'var(--vn-accent)',
               color: 'var(--vn-accent-ink)',
             }}
-            className="flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-full shadow-[0_2px_8px_rgba(0,0,0,0.28)] transition-[transform,filter] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:brightness-105 active:scale-95"
+            className="flex shrink-0 cursor-pointer items-center justify-center rounded-full shadow-[0_2px_8px_rgba(0,0,0,0.28)] transition-[transform,filter] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:brightness-105 active:scale-95"
           >
-            <SendIcon className="h-5 w-5 translate-x-[1px]" />
+            <SendIcon
+              style={{ width: `${actionIconPx}px`, height: `${actionIconPx}px` }}
+              className="translate-x-[1px]"
+            />
           </button>
         ) : (
           <button
@@ -423,12 +479,19 @@ export function QuickCaptureDock({
                 : 'Gravar voz (toque ou segure)'
             }
             style={{
+              ...actionButtonStyle,
               backgroundColor: 'var(--vn-accent)',
               color: 'var(--vn-accent-ink)',
             }}
-            className="flex h-12 w-12 shrink-0 cursor-pointer touch-none select-none items-center justify-center rounded-full shadow-[0_2px_8px_rgba(0,0,0,0.28)] transition-[transform,filter] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:brightness-105 active:scale-95"
+            className="flex shrink-0 cursor-pointer touch-none select-none items-center justify-center rounded-full shadow-[0_2px_8px_rgba(0,0,0,0.28)] transition-[transform,filter] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:brightness-105 active:scale-95"
           >
-            <MicIcon className="h-[22px] w-[22px] stroke-[2]" />
+            <MicIcon
+              style={{
+                width: `${Math.min(28, actionIconPx + 2)}px`,
+                height: `${Math.min(28, actionIconPx + 2)}px`,
+              }}
+              className="stroke-[2]"
+            />
           </button>
         )}
       </div>

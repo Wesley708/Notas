@@ -315,11 +315,40 @@ export function ChromeTabBar({
   const isPrincipalHovered = dragHoverTarget === 'principal';
   const canClosePrincipal = tabs.length > 0;
   const isPrincipalClosing = Boolean(closingTabIds.principal);
-  const controlHeight = 32;
+  const tabHeight = appearance.tabHeight;
+  const tabBarHeight = tabHeight + 8;
+  const tabFontSize = appearance.tabFontSize;
+  const tabPaddingX = appearance.tabPaddingX;
+  const tabRadius = appearance.tabRadius;
+  const tabGap = appearance.tabGap;
+  const tabMaxWidth = appearance.tabMaxWidth;
+  const activeTabPaddingRight = Math.max(4, Math.round(tabPaddingX * 0.35));
+  const tabAccentInset = Math.max(6, Math.min(18, tabRadius));
+  const showDividers = tabGap <= 2;
+  const controlHeight = Math.min(34, Math.max(26, tabHeight - 6));
   const firstTab = tabs[0];
   const isFirstTabActiveOrHovered =
     Boolean(firstTab) &&
     (activeTabId === firstTab.id || dragHoverTarget === firstTab.id);
+
+  const tabBaseFlexStyle: React.CSSProperties = {
+    height: `${tabHeight}px`,
+    flex: `0 1 ${tabMaxWidth}px`,
+    borderTopLeftRadius: `${tabRadius}px`,
+    borderTopRightRadius: `${tabRadius}px`,
+  };
+  const renameTabStyle: React.CSSProperties = {
+    backgroundColor: 'var(--vn-bg)',
+    height: `${tabHeight}px`,
+    width: `${Math.max(150, tabMaxWidth)}px`,
+    borderTopLeftRadius: `${tabRadius}px`,
+    borderTopRightRadius: `${tabRadius}px`,
+  };
+  const tabAccentStyle: React.CSSProperties = {
+    backgroundColor: 'var(--vn-accent)',
+    left: `${tabAccentInset}px`,
+    right: `${tabAccentInset}px`,
+  };
 
   // Mantém compatibilidade com props existentes enquanto a busca está oculta
   void searchQuery;
@@ -333,8 +362,11 @@ export function ChromeTabBar({
     >
       {/* Barra única no topo absoluto: guias à esquerda + ações fixas à direita */}
       <div
-        style={{ backgroundColor: 'var(--vn-tabbar-bg)' }}
-        className="relative flex h-[46px] w-full items-end"
+        style={{
+          backgroundColor: 'var(--vn-tabbar-bg)',
+          height: `${tabBarHeight}px`,
+        }}
+        className="relative flex w-full items-end transition-[height,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
       >
         <div
           aria-hidden="true"
@@ -344,20 +376,21 @@ export function ChromeTabBar({
         {/* Área rolável de guias */}
         <nav
           aria-label="Guias de notas"
-          className="vn-no-scrollbar relative z-10 flex h-full min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden pl-2 pr-1 pt-2 sm:pl-3"
+          style={{ gap: `${tabGap}px` }}
+          className="vn-no-scrollbar relative z-10 flex h-full min-w-0 flex-1 items-end overflow-x-auto overflow-y-hidden scroll-pr-10 pl-2 pt-2 sm:pl-3"
         >
-          <div role="tablist" className="flex h-full items-end">
+          <div role="tablist" className="contents">
             {/* Guia Principal */}
             {renamingId === 'principal' ? (
               <div
                 key="principal-rename"
-                style={{ backgroundColor: 'var(--vn-bg)' }}
-                className="relative z-20 flex h-[38px] w-[144px] shrink-0 items-center gap-1 rounded-t-[10px] border border-b-0 border-[var(--vn-border-subtle)] px-2 sm:w-[164px]"
+                style={renameTabStyle}
+                className="relative z-20 flex shrink-0 items-center gap-1 border border-b-0 border-[var(--vn-border-subtle)] px-2"
               >
                 <span
                   aria-hidden="true"
-                  style={{ backgroundColor: 'var(--vn-accent)' }}
-                  className="vn-tab-accent-in pointer-events-none absolute top-0 right-2.5 left-2.5 h-[2px] rounded-full"
+                  style={tabAccentStyle}
+                  className="vn-tab-accent-in pointer-events-none absolute top-0 h-[2px] rounded-full"
                 />
                 <input
                   ref={renameInputRef}
@@ -378,7 +411,8 @@ export function ChromeTabBar({
                     }
                   }}
                   aria-label={`Renomear guia ${principalName}`}
-                  className="min-w-0 flex-1 rounded-md bg-[var(--vn-card)] px-2 py-0.5 text-[13px] font-semibold text-[var(--vn-text)] focus:outline-none focus:ring-1 focus:ring-[var(--vn-accent)]"
+                  style={{ fontSize: `${tabFontSize}px` }}
+                  className="min-w-0 flex-1 rounded-md bg-[var(--vn-card)] px-2 py-0.5 font-semibold text-[var(--vn-text)] focus:outline-none focus:ring-1 focus:ring-[var(--vn-accent)]"
                 />
                 {canClosePrincipal && (
                   <button
@@ -399,14 +433,15 @@ export function ChromeTabBar({
                 onDragOver={(event) => handleTabDragOver(event, 'principal')}
                 onDragLeave={() => handleTabDragLeave('principal')}
                 onDrop={(event) => handleTabDrop(event, undefined)}
-                style={
-                  isPrincipalActive
+                style={{
+                  ...tabBaseFlexStyle,
+                  ...(isPrincipalActive
                     ? { backgroundColor: 'var(--vn-bg)' }
                     : isPrincipalHovered
                       ? { backgroundColor: 'var(--vn-accent-soft)' }
-                      : undefined
-                }
-                className={`group relative flex h-[38px] w-[144px] shrink-0 items-center rounded-t-[10px] border border-b-0 transition-[background-color,color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] whitespace-nowrap sm:w-[164px] ${
+                      : undefined),
+                }}
+                className={`group relative flex min-w-[88px] items-center border border-b-0 transition-[background-color,color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] whitespace-nowrap sm:min-w-[96px] ${
                   isPrincipalClosing ? 'vn-tab-exit' : ''
                 } ${
                   isPrincipalActive
@@ -419,15 +454,19 @@ export function ChromeTabBar({
                 {(isPrincipalActive || isPrincipalHovered) && (
                   <span
                     aria-hidden="true"
-                    style={{ backgroundColor: 'var(--vn-accent)' }}
-                    className="vn-tab-accent-in pointer-events-none absolute top-0 right-2.5 left-2.5 h-[2px] rounded-full"
+                    style={tabAccentStyle}
+                    className="vn-tab-accent-in pointer-events-none absolute top-0 h-[2px] rounded-full"
                   />
                 )}
                 {!isPrincipalActive && !isPrincipalHovered && (
                   <span
                     aria-hidden="true"
-                    style={{ backgroundColor: 'var(--vn-muted)' }}
-                    className="pointer-events-none absolute top-0 right-3 left-3 h-[2px] origin-center scale-x-0 rounded-full opacity-0 transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-x-100 group-hover:opacity-40"
+                    style={{
+                      backgroundColor: 'var(--vn-muted)',
+                      left: `${tabAccentInset}px`,
+                      right: `${tabAccentInset}px`,
+                    }}
+                    className="pointer-events-none absolute top-0 h-[2px] origin-center scale-x-0 rounded-full opacity-0 transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-x-100 group-hover:opacity-40"
                   />
                 )}
 
@@ -440,11 +479,15 @@ export function ChromeTabBar({
                     handleStartRename('principal', principalName)
                   }
                   title={`${principalName} (duplo clique para renomear)`}
-                  className={`flex h-full min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 text-[13px] transition-colors duration-150 ${
-                    isPrincipalActive && canClosePrincipal
-                      ? 'pl-3.5 pr-1'
-                      : 'px-3.5'
-                  }`}
+                  style={{
+                    fontSize: `${tabFontSize}px`,
+                    paddingLeft: `${tabPaddingX}px`,
+                    paddingRight:
+                      isPrincipalActive && canClosePrincipal
+                        ? `${activeTabPaddingRight}px`
+                        : `${tabPaddingX}px`,
+                  }}
+                  className="flex h-full min-w-0 flex-1 cursor-pointer items-center justify-between gap-1.5 transition-colors duration-150"
                 >
                   <span
                     className={`min-w-0 flex-1 truncate text-left ${
@@ -453,7 +496,10 @@ export function ChromeTabBar({
                   >
                     {principalName}
                   </span>
-                  <span className="shrink-0 text-[13px] font-normal text-[var(--vn-muted)] opacity-65 tabular-nums">
+                  <span
+                    style={{ fontSize: `${Math.max(10, tabFontSize - 1)}px` }}
+                    className="shrink-0 font-normal text-[var(--vn-muted)] opacity-65 tabular-nums"
+                  >
                     {principalCount}
                   </span>
                 </button>
@@ -492,7 +538,8 @@ export function ChromeTabBar({
                   </div>
                 )}
 
-                {firstTab &&
+                {showDividers &&
+                  firstTab &&
                   !isPrincipalActive &&
                   !isPrincipalHovered &&
                   !isFirstTabActiveOrHovered && (
@@ -513,6 +560,7 @@ export function ChromeTabBar({
                 Boolean(nextTab) &&
                 (activeTabId === nextTab.id || dragHoverTarget === nextTab.id);
               const showRightDivider =
+                showDividers &&
                 Boolean(nextTab) &&
                 !isSelected &&
                 !isHovered &&
@@ -530,13 +578,13 @@ export function ChromeTabBar({
                 return (
                   <div
                     key={`${tab.id}-rename`}
-                    style={{ backgroundColor: 'var(--vn-bg)' }}
-                    className={`relative z-20 flex h-[38px] w-[144px] shrink-0 items-center gap-1 rounded-t-[10px] border border-b-0 border-[var(--vn-border-subtle)] px-2 sm:w-[164px] ${tabMotionClass}`}
+                    style={renameTabStyle}
+                    className={`relative z-20 flex shrink-0 items-center gap-1 border border-b-0 border-[var(--vn-border-subtle)] px-2 ${tabMotionClass}`}
                   >
                     <span
                       aria-hidden="true"
-                      style={{ backgroundColor: 'var(--vn-accent)' }}
-                      className="vn-tab-accent-in pointer-events-none absolute top-0 right-2.5 left-2.5 h-[2px] rounded-full"
+                      style={tabAccentStyle}
+                      className="vn-tab-accent-in pointer-events-none absolute top-0 h-[2px] rounded-full"
                     />
                     <input
                       ref={renameInputRef}
@@ -557,7 +605,8 @@ export function ChromeTabBar({
                         }
                       }}
                       aria-label={`Renomear guia ${tab.name}`}
-                      className="min-w-0 flex-1 rounded-md bg-[var(--vn-card)] px-2 py-0.5 text-[13px] font-semibold text-[var(--vn-text)] focus:outline-none focus:ring-1 focus:ring-[var(--vn-accent)]"
+                      style={{ fontSize: `${tabFontSize}px` }}
+                      className="min-w-0 flex-1 rounded-md bg-[var(--vn-card)] px-2 py-0.5 font-semibold text-[var(--vn-text)] focus:outline-none focus:ring-1 focus:ring-[var(--vn-accent)]"
                     />
                     <button
                       type="button"
@@ -579,14 +628,15 @@ export function ChromeTabBar({
                   onDragOver={(event) => handleTabDragOver(event, tab.id)}
                   onDragLeave={() => handleTabDragLeave(tab.id)}
                   onDrop={(event) => handleTabDrop(event, tab.id)}
-                  style={
-                    isSelected
+                  style={{
+                    ...tabBaseFlexStyle,
+                    ...(isSelected
                       ? { backgroundColor: 'var(--vn-bg)' }
                       : isHovered
                         ? { backgroundColor: 'var(--vn-accent-soft)' }
-                        : undefined
-                  }
-                  className={`group relative flex h-[38px] w-[144px] shrink-0 items-center rounded-t-[10px] border border-b-0 transition-[background-color,color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] whitespace-nowrap sm:w-[164px] ${tabMotionClass} ${
+                        : undefined),
+                  }}
+                  className={`group relative flex min-w-[88px] items-center border border-b-0 transition-[background-color,color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] whitespace-nowrap sm:min-w-[96px] ${tabMotionClass} ${
                     isSelected
                       ? 'z-20 border-[var(--vn-border-subtle)] text-[var(--vn-text)]'
                       : isHovered
@@ -597,15 +647,19 @@ export function ChromeTabBar({
                   {(isSelected || isHovered) && (
                     <span
                       aria-hidden="true"
-                      style={{ backgroundColor: 'var(--vn-accent)' }}
-                      className="vn-tab-accent-in pointer-events-none absolute top-0 right-2.5 left-2.5 h-[2px] rounded-full"
+                      style={tabAccentStyle}
+                      className="vn-tab-accent-in pointer-events-none absolute top-0 h-[2px] rounded-full"
                     />
                   )}
                   {!isSelected && !isHovered && (
                     <span
                       aria-hidden="true"
-                      style={{ backgroundColor: 'var(--vn-muted)' }}
-                      className="pointer-events-none absolute top-0 right-3 left-3 h-[2px] origin-center scale-x-0 rounded-full opacity-0 transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-x-100 group-hover:opacity-40"
+                      style={{
+                        backgroundColor: 'var(--vn-muted)',
+                        left: `${tabAccentInset}px`,
+                        right: `${tabAccentInset}px`,
+                      }}
+                      className="pointer-events-none absolute top-0 h-[2px] origin-center scale-x-0 rounded-full opacity-0 transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-x-100 group-hover:opacity-40"
                     />
                   )}
 
@@ -616,9 +670,14 @@ export function ChromeTabBar({
                     onClick={() => onSelectTab(tab.id)}
                     onDoubleClick={() => handleStartRename(tab.id, tab.name)}
                     title={`${tab.name} (duplo clique para renomear)`}
-                    className={`flex h-full min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 text-[13px] transition-colors duration-150 ${
-                      isSelected ? 'pl-3.5 pr-1' : 'px-3.5'
-                    }`}
+                    style={{
+                      fontSize: `${tabFontSize}px`,
+                      paddingLeft: `${tabPaddingX}px`,
+                      paddingRight: isSelected
+                        ? `${activeTabPaddingRight}px`
+                        : `${tabPaddingX}px`,
+                    }}
+                    className="flex h-full min-w-0 flex-1 cursor-pointer items-center justify-between gap-1.5 transition-colors duration-150"
                   >
                     <span
                       className={`min-w-0 flex-1 truncate text-left ${
@@ -627,7 +686,10 @@ export function ChromeTabBar({
                     >
                       {tab.name}
                     </span>
-                    <span className="shrink-0 text-[13px] font-normal text-[var(--vn-muted)] opacity-65 tabular-nums">
+                    <span
+                      style={{ fontSize: `${Math.max(10, tabFontSize - 1)}px` }}
+                      className="shrink-0 font-normal text-[var(--vn-muted)] opacity-65 tabular-nums"
+                    >
                       {count}
                     </span>
                   </button>
@@ -677,16 +739,24 @@ export function ChromeTabBar({
             })}
           </div>
 
-          <button
-            type="button"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={handleCreateTabClick}
-            aria-label="Nova guia de notas"
-            title="Nova guia"
-            className="mb-1.5 ml-1 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--vn-muted)] transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-accent)] active:scale-95"
+          <div
+            style={{
+              backgroundColor: 'var(--vn-tabbar-bg)',
+              height: `${Math.max(25, tabHeight - 1)}px`,
+            }}
+            className="sticky right-0 z-30 mb-px flex shrink-0 items-center pl-1 pr-1"
           >
-            <PlusIcon className="h-4 w-4" />
-          </button>
+            <button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={handleCreateTabClick}
+              aria-label="Nova guia de notas"
+              title="Nova guia"
+              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--vn-muted)] transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-accent)] active:scale-95"
+            >
+              <PlusIcon className="h-4 w-4" />
+            </button>
+          </div>
         </nav>
 
         {/* Ações fixas à direita, alinhadas na mesma linha das guias */}

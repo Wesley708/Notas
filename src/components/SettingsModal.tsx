@@ -32,6 +32,7 @@ import {
   TrashIcon,
   VolumeIcon,
 } from './Icons';
+import { ColorPickerButton } from './ColorPickerPopover';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -113,11 +114,10 @@ const SHAPE_OPTIONS: {
   id: string;
   label: string;
   cardRadius: number;
-  composerRadius: number;
 }[] = [
-  { id: 'sharp', label: 'Reto', cardRadius: 4, composerRadius: 12 },
-  { id: 'soft', label: 'Suave', cardRadius: 12, composerRadius: 18 },
-  { id: 'round', label: 'Redondo', cardRadius: 20, composerRadius: 24 },
+  { id: 'sharp', label: 'Reto', cardRadius: 4 },
+  { id: 'soft', label: 'Suave', cardRadius: 12 },
+  { id: 'round', label: 'Redondo', cardRadius: 20 },
 ];
 
 const WIDTH_OPTIONS: { id: string; label: string; value: number }[] = [
@@ -429,6 +429,9 @@ export function SettingsModal({
         return;
       }
       if (target.closest('[data-settings-toggle="true"]')) {
+        return;
+      }
+      if (target.closest('[data-color-popover="true"]')) {
         return;
       }
       onClose();
@@ -861,25 +864,16 @@ export function SettingsModal({
                           />
                         );
                       })}
-                      <label
+                      <ColorPickerButton
+                        variant="rainbow"
+                        value={appearance.accentColor}
+                        appearance={appearance}
+                        ariaLabel="Cor de destaque personalizada"
                         title="Escolher outra cor"
-                        style={{
-                          background:
-                            'conic-gradient(#ef4444, #f59e0b, #10b981, #3b82f6, #a855f7, #ec4899, #ef4444)',
-                          boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.2)',
-                        }}
-                        className="relative h-6 w-6 shrink-0 cursor-pointer overflow-hidden rounded-full transition-transform duration-150 hover:scale-110"
-                      >
-                        <input
-                          type="color"
-                          value={appearance.accentColor}
-                          onChange={(event) =>
-                            handleColorChange('accentColor', event.target.value)
-                          }
-                          aria-label="Cor de destaque personalizada"
-                          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                        />
-                      </label>
+                        onChange={(hex) =>
+                          handleColorChange('accentColor', hex)
+                        }
+                      />
                     </div>
                   </div>
                 </section>
@@ -960,7 +954,6 @@ export function SettingsModal({
                       onSelect: () =>
                         onChangeAppearance({
                           cardRadius: option.cardRadius,
-                          composerRadius: option.composerRadius,
                         }),
                     }))}
                   />
@@ -1011,6 +1004,210 @@ export function SettingsModal({
                   />
                 </section>
 
+                {/* Aparência das guias no topo */}
+                <section className="space-y-4 border-t border-[var(--vn-border-subtle)] pt-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="text-[13px] font-semibold text-[var(--vn-text)]">
+                      Guias do topo
+                    </h3>
+                    <div className="flex items-center gap-2 rounded-lg px-2 py-1 text-[12px] text-[var(--vn-muted)]">
+                      <span>Fundo</span>
+                      <ColorPickerButton
+                        variant="swatch"
+                        sizeClass="h-5 w-5 rounded-md"
+                        value={appearance.tabBarBgColor}
+                        appearance={appearance}
+                        ariaLabel="Cor de fundo da barra de guias"
+                        title="Cor de fundo da barra de guias"
+                        onChange={(hex) =>
+                          handleColorChange('tabBarBgColor', hex)
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <RangeField
+                    id="voznota-tabheight-range"
+                    label="Altura das guias"
+                    valueLabel={`${appearance.tabHeight} px`}
+                    value={appearance.tabHeight}
+                    min={26}
+                    max={56}
+                    step={1}
+                    onChange={(value) =>
+                      onChangeAppearance({ tabHeight: value })
+                    }
+                  />
+
+                  <RangeField
+                    id="voznota-tabwidth-range"
+                    label="Largura das guias"
+                    valueLabel={`${appearance.tabMaxWidth} px`}
+                    value={appearance.tabMaxWidth}
+                    min={80}
+                    max={260}
+                    step={4}
+                    onChange={(value) =>
+                      onChangeAppearance({ tabMaxWidth: value })
+                    }
+                  />
+
+                  <RangeField
+                    id="voznota-tabfont-range"
+                    label="Tamanho do texto"
+                    valueLabel={`${appearance.tabFontSize} px`}
+                    value={appearance.tabFontSize}
+                    min={10}
+                    max={18}
+                    step={1}
+                    onChange={(value) =>
+                      onChangeAppearance({ tabFontSize: value })
+                    }
+                  />
+
+                  <RangeField
+                    id="voznota-tabradius-range"
+                    label="Arredondamento"
+                    valueLabel={`${appearance.tabRadius} px`}
+                    value={appearance.tabRadius}
+                    min={0}
+                    max={20}
+                    step={1}
+                    onChange={(value) =>
+                      onChangeAppearance({ tabRadius: value })
+                    }
+                  />
+
+                  <RangeField
+                    id="voznota-tabpadding-range"
+                    label="Espaço lateral interno"
+                    valueLabel={`${appearance.tabPaddingX} px`}
+                    value={appearance.tabPaddingX}
+                    min={8}
+                    max={32}
+                    step={1}
+                    onChange={(value) =>
+                      onChangeAppearance({ tabPaddingX: value })
+                    }
+                  />
+
+                  <RangeField
+                    id="voznota-tabgap-range"
+                    label="Espaço entre guias"
+                    valueLabel={
+                      appearance.tabGap === 0
+                        ? 'Unidas'
+                        : `${appearance.tabGap} px`
+                    }
+                    value={appearance.tabGap}
+                    min={0}
+                    max={16}
+                    step={1}
+                    onChange={(value) => onChangeAppearance({ tabGap: value })}
+                  />
+                </section>
+
+                {/* Aparência da barra inferior de criação de notas */}
+                <section className="space-y-4 border-t border-[var(--vn-border-subtle)] pt-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="text-[13px] font-semibold text-[var(--vn-text)]">
+                      Barra inferior
+                    </h3>
+                    <div className="flex items-center gap-2 rounded-lg px-2 py-1 text-[12px] text-[var(--vn-muted)]">
+                      <span>Cor da caixa</span>
+                      <ColorPickerButton
+                        variant="swatch"
+                        sizeClass="h-5 w-5 rounded-md"
+                        value={appearance.inputBgColor}
+                        appearance={appearance}
+                        ariaLabel="Cor da caixa de digitação"
+                        title="Cor da caixa de digitação"
+                        onChange={(hex) =>
+                          handleColorChange('inputBgColor', hex)
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <RangeField
+                    id="voznota-composerheight-range"
+                    label="Altura da caixa"
+                    valueLabel={`${appearance.composerMinHeight} px`}
+                    value={appearance.composerMinHeight}
+                    min={36}
+                    max={96}
+                    step={2}
+                    onChange={(value) =>
+                      onChangeAppearance({ composerMinHeight: value })
+                    }
+                  />
+
+                  <RangeField
+                    id="voznota-composerwidth-range"
+                    label="Largura da barra"
+                    valueLabel={`${appearance.composerWidthPercent}%`}
+                    value={appearance.composerWidthPercent}
+                    min={50}
+                    max={100}
+                    step={5}
+                    onChange={(value) =>
+                      onChangeAppearance({ composerWidthPercent: value })
+                    }
+                  />
+
+                  <RangeField
+                    id="voznota-composerradius-range"
+                    label="Arredondamento"
+                    valueLabel={`${appearance.composerRadius} px`}
+                    value={appearance.composerRadius}
+                    min={4}
+                    max={32}
+                    step={1}
+                    onChange={(value) =>
+                      onChangeAppearance({ composerRadius: value })
+                    }
+                  />
+
+                  <RangeField
+                    id="voznota-composerfont-range"
+                    label="Tamanho do texto"
+                    valueLabel={`${appearance.composerFontSize} px`}
+                    value={appearance.composerFontSize}
+                    min={12}
+                    max={22}
+                    step={1}
+                    onChange={(value) =>
+                      onChangeAppearance({ composerFontSize: value })
+                    }
+                  />
+
+                  <RangeField
+                    id="voznota-micbutton-range"
+                    label="Botão de voz e enviar"
+                    valueLabel={`${appearance.micButtonSize} px`}
+                    value={appearance.micButtonSize}
+                    min={36}
+                    max={68}
+                    step={2}
+                    onChange={(value) =>
+                      onChangeAppearance({ micButtonSize: value })
+                    }
+                  />
+
+                  <RangeField
+                    id="voznota-bottompad-range"
+                    label="Margem vertical"
+                    valueLabel={`${appearance.bottomBarPaddingY} px`}
+                    value={appearance.bottomBarPaddingY}
+                    min={4}
+                    max={24}
+                    step={1}
+                    onChange={(value) =>
+                      onChangeAppearance({ bottomBarPaddingY: value })
+                    }
+                  />
+                </section>
+
                 {/* Ajustes avançados recolhíveis */}
                 <section className="border-t border-[var(--vn-border-subtle)] pt-4">
                   <button
@@ -1035,35 +1232,24 @@ export function SettingsModal({
                         </h4>
                         <div className="grid grid-cols-2 gap-1">
                           {COLOR_PICKERS.map((item) => (
-                            <label
+                            <div
                               key={item.key}
-                              className="flex cursor-pointer items-center gap-2.5 rounded-xl px-2 py-1.5 transition-colors duration-150 hover:bg-[var(--vn-card)]"
+                              className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 transition-colors duration-150 hover:bg-[var(--vn-card)]"
                             >
-                              <span
-                                style={{
-                                  backgroundColor: appearance[item.key],
-                                  boxShadow:
-                                    'inset 0 0 0 1px rgba(128,128,128,0.35)',
-                                }}
-                                className="relative h-6 w-6 shrink-0 overflow-hidden rounded-md"
-                              >
-                                <input
-                                  type="color"
-                                  value={appearance[item.key]}
-                                  onChange={(event) =>
-                                    handleColorChange(
-                                      item.key,
-                                      event.target.value,
-                                    )
-                                  }
-                                  aria-label={item.label}
-                                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                                />
-                              </span>
+                              <ColorPickerButton
+                                variant="swatch"
+                                value={appearance[item.key]}
+                                appearance={appearance}
+                                ariaLabel={item.label}
+                                title={item.label}
+                                onChange={(hex) =>
+                                  handleColorChange(item.key, hex)
+                                }
+                              />
                               <span className="min-w-0 truncate text-[13px] text-[var(--vn-text)]">
                                 {item.label}
                               </span>
-                            </label>
+                            </div>
                           ))}
                         </div>
                       </div>
@@ -1240,19 +1426,6 @@ export function SettingsModal({
                           }
                         />
                       )}
-
-                      <RangeField
-                        id="voznota-composerfont-range"
-                        label="Texto da barra inferior"
-                        valueLabel={`${appearance.composerFontSize} px`}
-                        value={appearance.composerFontSize}
-                        min={14}
-                        max={22}
-                        step={1}
-                        onChange={(value) =>
-                          onChangeAppearance({ composerFontSize: value })
-                        }
-                      />
                     </div>
                   )}
                 </section>
