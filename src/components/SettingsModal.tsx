@@ -14,10 +14,6 @@ import {
   CARD_SHADOW_OPTIONS,
   FONT_OPTIONS,
   FONT_WEIGHT_OPTIONS,
-  getCardShadowCss,
-  getFontFamilyStack,
-  THEME_PRESETS,
-  ThemePreset,
   TIMESTAMP_POSITION_OPTIONS,
 } from '../utils/appearance';
 import {
@@ -27,7 +23,15 @@ import {
   parseImportedBackup,
 } from '../utils/exportBackup';
 import { formatNoteCount } from '../utils/storage';
-import { ChevronDownIcon, CloseIcon, TrashIcon } from './Icons';
+import {
+  ChevronDownIcon,
+  CloseIcon,
+  CopyIcon,
+  DownloadIcon,
+  StopSquareIcon,
+  TrashIcon,
+  VolumeIcon,
+} from './Icons';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -49,7 +53,7 @@ interface SettingsModalProps {
   onDeleteAllNotes: () => void;
 }
 
-type SettingsTab = 'colors' | 'font' | 'layout' | 'general';
+type SettingsTab = 'appearance' | 'voice' | 'data';
 
 type ColorSettingKey =
   | 'bgColor'
@@ -68,22 +72,108 @@ const LANGUAGE_OPTIONS: { value: SpeechLanguage; label: string }[] = [
 ];
 
 const SETTINGS_TABS: { id: SettingsTab; label: string }[] = [
-  { id: 'colors', label: 'Cores' },
-  { id: 'font', label: 'Fonte' },
-  { id: 'layout', label: 'Painel' },
-  { id: 'general', label: 'Geral' },
+  { id: 'appearance', label: 'Aparência' },
+  { id: 'voice', label: 'Voz' },
+  { id: 'data', label: 'Dados' },
+];
+
+const ACCENT_SWATCHES = [
+  { color: '#19B57A', label: 'Esmeralda' },
+  { color: '#3B82F6', label: 'Azul' },
+  { color: '#A855F7', label: 'Roxo' },
+  { color: '#F59E0B', label: 'Âmbar' },
+  { color: '#EC4899', label: 'Rosa' },
+  { color: '#EF4444', label: 'Coral' },
 ];
 
 const COLOR_PICKERS: { key: ColorSettingKey; label: string }[] = [
   { key: 'bgColor', label: 'Fundo principal' },
   { key: 'cardBgColor', label: 'Fundo das notas' },
   { key: 'tabBarBgColor', label: 'Barra de guias' },
-  { key: 'inputBgColor', label: 'Busca e nova nota' },
+  { key: 'inputBgColor', label: 'Barra de digitação' },
   { key: 'borderColor', label: 'Bordas' },
   { key: 'accentColor', label: 'Cor de destaque' },
   { key: 'textColor', label: 'Texto principal' },
   { key: 'mutedTextColor', label: 'Horário e detalhes' },
 ];
+
+const DENSITY_OPTIONS: {
+  id: string;
+  label: string;
+  cardPaddingY: number;
+  cardGap: number;
+  lineHeight: number;
+}[] = [
+  { id: 'compact', label: 'Compacto', cardPaddingY: 8, cardGap: 6, lineHeight: 1.35 },
+  { id: 'normal', label: 'Padrão', cardPaddingY: 14, cardGap: 10, lineHeight: 1.5 },
+  { id: 'cozy', label: 'Espaçoso', cardPaddingY: 20, cardGap: 16, lineHeight: 1.7 },
+];
+
+const SHAPE_OPTIONS: {
+  id: string;
+  label: string;
+  cardRadius: number;
+  composerRadius: number;
+}[] = [
+  { id: 'sharp', label: 'Reto', cardRadius: 4, composerRadius: 12 },
+  { id: 'soft', label: 'Suave', cardRadius: 12, composerRadius: 18 },
+  { id: 'round', label: 'Redondo', cardRadius: 20, composerRadius: 24 },
+];
+
+const WIDTH_OPTIONS: { id: string; label: string; value: number }[] = [
+  { id: 'narrow', label: 'Estreita', value: 65 },
+  { id: 'medium', label: 'Média', value: 85 },
+  { id: 'full', label: 'Completa', value: 100 },
+];
+
+const SPEED_PRESETS: { value: number; label: string }[] = [
+  { value: 0.85, label: '0,85×' },
+  { value: 1, label: '1×' },
+  { value: 1.25, label: '1,25×' },
+  { value: 1.5, label: '1,5×' },
+];
+
+const SPEECH_PREVIEW_TEXT: Record<SpeechLanguage, string> = {
+  'pt-BR': 'Olá! Esta é uma prévia da leitura em voz alta das suas notas.',
+  'en-US': 'Hello! This is a quick preview of reading your notes aloud.',
+  'es-ES': 'Hola. Esta es una vista previa de la lectura en voz alta de tus notas.',
+};
+
+const VOICE_COMMANDS: Record<
+  SpeechLanguage,
+  { spoken: string; result: string }[]
+> = {
+  'pt-BR': [
+    { spoken: 'vírgula', result: ',' },
+    { spoken: 'ponto / ponto final', result: '.' },
+    { spoken: 'interrogação', result: '?' },
+    { spoken: 'exclamação', result: '!' },
+    { spoken: 'dois pontos', result: ':' },
+    { spoken: 'ponto e vírgula', result: ';' },
+    { spoken: 'nova linha', result: '↵' },
+    { spoken: 'novo parágrafo', result: '¶' },
+  ],
+  'en-US': [
+    { spoken: 'comma', result: ',' },
+    { spoken: 'period', result: '.' },
+    { spoken: 'question mark', result: '?' },
+    { spoken: 'exclamation mark', result: '!' },
+    { spoken: 'colon', result: ':' },
+    { spoken: 'semicolon', result: ';' },
+    { spoken: 'new line', result: '↵' },
+    { spoken: 'new paragraph', result: '¶' },
+  ],
+  'es-ES': [
+    { spoken: 'coma', result: ',' },
+    { spoken: 'punto final', result: '.' },
+    { spoken: 'interrogación', result: '?' },
+    { spoken: 'exclamación', result: '!' },
+    { spoken: 'dos puntos', result: ':' },
+    { spoken: 'punto y coma', result: ';' },
+    { spoken: 'nueva línea', result: '↵' },
+    { spoken: 'nuevo párrafo', result: '¶' },
+  ],
+};
 
 interface RangeFieldProps {
   id: string;
@@ -93,7 +183,7 @@ interface RangeFieldProps {
   min: number;
   max: number;
   step: number;
-  accentColor: string;
+  stepButtons?: boolean;
   onChange: (value: number) => void;
 }
 
@@ -105,30 +195,111 @@ function RangeField({
   min,
   max,
   step,
-  accentColor,
+  stepButtons = false,
   onChange,
 }: RangeFieldProps) {
+  const safeSpan = Math.max(0.0001, max - min);
+  const pct = Math.min(100, Math.max(0, ((value - min) / safeSpan) * 100));
+
+  const clampStep = (next: number) => {
+    const rounded = Math.round(next / step) * step;
+    const clamped = Math.min(max, Math.max(min, rounded));
+    onChange(Number(clamped.toFixed(4)));
+  };
+
   return (
     <div>
-      <div className="mb-1.5 flex items-baseline justify-between gap-2 text-[13px]">
+      <div className="mb-1 flex items-baseline justify-between gap-2 text-[13px]">
         <label htmlFor={id} className="font-medium text-[var(--vn-text)]">
           {label}
         </label>
-        <span className="shrink-0 text-[var(--vn-muted)] tabular-nums">
+        <span className="shrink-0 font-medium text-[var(--vn-muted)] tabular-nums">
           {valueLabel}
         </span>
       </div>
-      <input
-        id={id}
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-        style={{ accentColor }}
-        className="h-1.5 w-full cursor-pointer accent-[var(--vn-accent)]"
-      />
+      <div className="flex items-center gap-2.5">
+        {stepButtons && (
+          <button
+            type="button"
+            disabled={value <= min}
+            onClick={() => clampStep(value - step)}
+            aria-label={`Diminuir ${label.toLowerCase()}`}
+            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-[var(--vn-card)] text-[16px] leading-none font-medium text-[var(--vn-text)] transition-[background-color,opacity,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--vn-surface-alt)] active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
+          >
+            −
+          </button>
+        )}
+        <input
+          id={id}
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(event) => onChange(Number(event.target.value))}
+          style={
+            {
+              '--vn-range-pct': `${pct}%`,
+            } as React.CSSProperties
+          }
+          className="vn-range flex-1"
+        />
+        {stepButtons && (
+          <button
+            type="button"
+            disabled={value >= max}
+            onClick={() => clampStep(value + step)}
+            aria-label={`Aumentar ${label.toLowerCase()}`}
+            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-[var(--vn-card)] text-[16px] leading-none font-medium text-[var(--vn-text)] transition-[background-color,opacity,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--vn-surface-alt)] active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
+          >
+            +
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface SegmentedRowProps {
+  label: string;
+  options: { id: string; label: string; active: boolean; onSelect: () => void }[];
+}
+
+function SegmentedRow({ label, options }: SegmentedRowProps) {
+  return (
+    <div>
+      <span className="mb-2 block text-[13px] font-medium text-[var(--vn-text)]">
+        {label}
+      </span>
+      <div
+        role="group"
+        aria-label={label}
+        className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--vn-tabbar-bg)] p-1"
+      >
+        {options.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            aria-pressed={option.active}
+            onClick={option.onSelect}
+            style={
+              option.active
+                ? {
+                    backgroundColor: 'var(--vn-card)',
+                    color: 'var(--vn-text)',
+                  }
+                : undefined
+            }
+            className={`min-h-[34px] cursor-pointer rounded-lg px-2 text-[13px] transition-[background-color,color,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              option.active
+                ? 'font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.22)]'
+                : 'font-medium text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
+            }`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -160,14 +331,47 @@ export function SettingsModal({
   } | null>(null);
   const [swipeOffsetX, setSwipeOffsetX] = useState(0);
   const [isSwiping, setIsSwiping] = useState(false);
-  const [activeTab, setActiveTab] = useState<SettingsTab>('colors');
+  const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [confirmingDeleteAll, setConfirmingDeleteAll] = useState(false);
   const [pasteImportOpen, setPasteImportOpen] = useState(false);
   const [pasteImportText, setPasteImportText] = useState('');
+  const [resetNotice, setResetNotice] = useState(false);
+  const [isTestingVoice, setIsTestingVoice] = useState(false);
+  const resetTimerRef = useRef<number | null>(null);
   const [feedback, setFeedback] = useState<{
     tone: 'success' | 'error';
     text: string;
   } | null>(null);
+
+  const canSynthesize =
+    typeof window !== 'undefined' && 'speechSynthesis' in window;
+
+  const stopVoiceTest = () => {
+    if (canSynthesize) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignora erro caso síntese não esteja ativa
+      }
+    }
+    setIsTestingVoice(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // Ignora erro no desmontar
+        }
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) {
@@ -175,6 +379,8 @@ export function SettingsModal({
       setPasteImportOpen(false);
       setPasteImportText('');
       setFeedback(null);
+      setResetNotice(false);
+      stopVoiceTest();
       setSwipeOffsetX(0);
       setIsSwiping(false);
       touchStartRef.current = null;
@@ -300,27 +506,57 @@ export function SettingsModal({
   };
 
   const noteCount = notes.length;
+  const folderCount = folders.length + 1;
   const { appearance } = settings;
-
-  const handleApplyPreset = (preset: ThemePreset) => {
-    onChangeAppearance({
-      themeId: preset.id,
-      bgColor: preset.bgColor,
-      cardBgColor: preset.cardBgColor,
-      tabBarBgColor: preset.tabBarBgColor,
-      inputBgColor: preset.inputBgColor,
-      borderColor: preset.borderColor,
-      accentColor: preset.accentColor,
-      textColor: preset.textColor,
-      mutedTextColor: preset.mutedTextColor,
-    });
-  };
 
   const handleColorChange = (key: ColorSettingKey, value: string) => {
     onChangeAppearance({
       themeId: 'custom',
       [key]: value.toUpperCase(),
     });
+  };
+
+  const handleResetVisual = () => {
+    onResetAppearance();
+    setResetNotice(true);
+    if (resetTimerRef.current !== null) {
+      window.clearTimeout(resetTimerRef.current);
+    }
+    resetTimerRef.current = window.setTimeout(() => {
+      setResetNotice(false);
+      resetTimerRef.current = null;
+    }, 2600);
+  };
+
+  const handleToggleVoiceTest = () => {
+    if (!canSynthesize) {
+      return;
+    }
+    if (isTestingVoice) {
+      stopVoiceTest();
+      return;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(
+        SPEECH_PREVIEW_TEXT[settings.language],
+      );
+      utterance.lang = settings.language;
+      utterance.rate = settings.speechRate;
+      utterance.onend = () => setIsTestingVoice(false);
+      utterance.onerror = () => setIsTestingVoice(false);
+      setIsTestingVoice(true);
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      setIsTestingVoice(false);
+    }
+  };
+
+  const handleSwitchTab = (tab: SettingsTab) => {
+    if (tab !== activeTab) {
+      stopVoiceTest();
+      setActiveTab(tab);
+    }
   };
 
   const applyImportedContent = (raw: string) => {
@@ -439,107 +675,41 @@ export function SettingsModal({
     });
   };
 
-  const renderPreviewTimestamp = () => {
-    if (appearance.timestampPosition === 'hidden') {
-      return null;
-    }
-    const alignClass =
-      appearance.timestampPosition === 'top-right' ||
-      appearance.timestampPosition === 'bottom-right'
-        ? 'text-right'
-        : 'text-left';
+  // Detecta opção ativa dos controles rápidos de aparência
+  const activeDensityId =
+    appearance.cardPaddingY <= 10
+      ? 'compact'
+      : appearance.cardPaddingY >= 18
+        ? 'cozy'
+        : 'normal';
 
-    return (
-      <div
-        style={{
-          fontSize: `${appearance.timestampSize}px`,
-          color: appearance.mutedTextColor,
-        }}
-        className={`tabular-nums ${alignClass}`}
-      >
-        Hoje, 21:57
-      </div>
-    );
-  };
+  const activeShapeId =
+    appearance.cardRadius <= 6
+      ? 'sharp'
+      : appearance.cardRadius >= 18
+        ? 'round'
+        : 'soft';
 
-  const isTopTimestamp =
-    appearance.timestampPosition === 'top-left' ||
-    appearance.timestampPosition === 'top-right';
-  const isBottomTimestamp =
-    appearance.timestampPosition === 'bottom-left' ||
-    appearance.timestampPosition === 'bottom-right';
+  const activeWidthId =
+    appearance.cardWidthPercent <= 70
+      ? 'narrow'
+      : appearance.cardWidthPercent >= 95
+        ? 'full'
+        : 'medium';
 
-  const renderLivePreview = () => (
-    <div
-      style={{ backgroundColor: 'var(--vn-tabbar-bg)' }}
-      className="rounded-xl p-3.5 transition-colors duration-150"
-    >
-      <div
-        style={{ color: appearance.mutedTextColor }}
-        className="mb-2.5 flex items-center justify-between text-[13px]"
-      >
-        <span>Prévia ao vivo</span>
-        <span className="tabular-nums">
-          {appearance.cardWidthPercent}% · {appearance.cardRadius}px
-        </span>
-      </div>
-      <div
-        style={{
-          fontFamily: getFontFamilyStack(appearance.fontFamily),
-          width: `${appearance.cardWidthPercent}%`,
-          minHeight:
-            appearance.cardMinHeight > 0
-              ? `${Math.min(appearance.cardMinHeight, 130)}px`
-              : undefined,
-          paddingTop: `${appearance.cardPaddingY}px`,
-          paddingBottom: `${appearance.cardPaddingY}px`,
-          backgroundColor: appearance.cardBgColor,
-          borderColor: appearance.borderColor,
-          borderWidth: `${appearance.cardBorderWidth}px`,
-          borderStyle: 'solid',
-          borderRadius: `${appearance.cardRadius}px`,
-          boxShadow: getCardShadowCss(appearance.cardShadow),
-        }}
-        className="mx-auto flex flex-col justify-between gap-1.5 px-3.5 transition-[width,padding,background-color,border-color,border-radius,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
-      >
-        {isTopTimestamp && renderPreviewTimestamp()}
-        <p
-          style={{
-            fontSize: `${appearance.fontSize}px`,
-            lineHeight: appearance.lineHeight,
-            fontWeight: appearance.fontWeight,
-            color: appearance.textColor,
-          }}
-        >
-          Exemplo de nota rápida com{' '}
-          <span
-            style={{ color: appearance.accentColor }}
-            className="font-medium"
-          >
-            #visual
-          </span>{' '}
-          personalizado.
-        </p>
-        {isBottomTimestamp && renderPreviewTimestamp()}
-      </div>
-    </div>
-  );
+  const activeTimestampGroup =
+    appearance.timestampPosition === 'hidden'
+      ? 'hidden'
+      : appearance.timestampPosition === 'top-left' ||
+          appearance.timestampPosition === 'top-right'
+        ? 'top'
+        : 'bottom';
 
-  const renderResetButton = (label: string) => (
-    <div className="border-t border-[var(--vn-border-subtle)] pt-4">
-      <button
-        type="button"
-        onClick={onResetAppearance}
-        className="flex min-h-[40px] w-full cursor-pointer items-center justify-center rounded-xl bg-transparent px-4 text-[13px] font-medium text-[var(--vn-muted)] transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--vn-card)] hover:text-[var(--vn-text)]"
-      >
-        {label}
-      </button>
-    </div>
-  );
+  const commands = VOICE_COMMANDS[settings.language];
 
   return (
     <>
-      {/* Faixa transparente apenas no celular para fechar ao tocar fora sem escurecer as notas */}
+      {/* Faixa transparente no celular para fechar tocando fora sem escurecer as notas */}
       {isOpen && (
         <div
           aria-hidden="true"
@@ -573,579 +743,743 @@ export function SettingsModal({
             : 'invisible pointer-events-none translate-x-full opacity-0 border-l-0 shadow-none md:w-0 md:translate-x-0 md:opacity-0'
         }`}
       >
-        <div className="flex h-full w-full flex-col overflow-hidden md:w-[420px]">
-          {/* Cabeçalho fixo com indicador sutil de arraste no celular e abas sublinhadas */}
+        <div className="relative flex h-full w-full flex-col overflow-hidden md:w-[420px]">
+          {/* Indicação discreta de arrastar para a direita no celular */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-1.5 z-10 h-10 w-1 -translate-y-1/2 rounded-full bg-[var(--vn-border)] opacity-55 md:hidden"
+          />
+
+          {/* Cabeçalho fixo + 3 abas diretas */}
           <div className="shrink-0 px-5 pt-4 sm:px-6 md:pt-5">
             <div className="flex items-center justify-between gap-4">
               <h2
                 id="settings-modal-title"
                 className="text-[20px] font-bold leading-none tracking-[-0.03em] text-[var(--vn-text)]"
               >
-                Configurações
+                Ajustes
               </h2>
-            <button
-              ref={closeButtonRef}
-              type="button"
-              onClick={onClose}
-              aria-label="Fechar configurações"
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-[var(--vn-muted)] transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--vn-card)] hover:text-[var(--vn-text)]"
-            >
-              <CloseIcon className="h-5 w-5" />
-            </button>
-          </div>
-
-          <div
-            role="tablist"
-            aria-label="Seções de configurações"
-            className="mt-4 flex items-center gap-1 border-b border-[var(--vn-border-subtle)]"
-          >
-            {SETTINGS_TABS.map((tab) => {
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`relative flex-1 cursor-pointer px-2 pb-2.5 pt-1 text-[13px] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                    isActive
-                      ? 'font-semibold text-[var(--vn-text)]'
-                      : 'font-medium text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
-                  }`}
-                >
-                  {tab.label}
-                  {isActive && (
-                    <span
-                      aria-hidden="true"
-                      style={{ backgroundColor: 'var(--vn-accent)' }}
-                      className="vn-tab-accent-in absolute right-1 bottom-0 left-1 h-[2px] rounded-full"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Corpo rolável separado dos cantos externos */}
-        <div className="vn-scroll flex-1 overflow-y-auto px-5 py-5 sm:px-6">
-          {activeTab === 'colors' && (
-            <div className="space-y-6">
-              {renderLivePreview()}
-
-              {/* Temas prontos */}
-              <section>
-                <h3 className="mb-3 text-[13px] font-semibold text-[var(--vn-text)]">
-                  Temas prontos
-                </h3>
-                <div className="grid grid-cols-2 gap-2">
-                  {THEME_PRESETS.map((preset) => {
-                    const isActive = appearance.themeId === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => handleApplyPreset(preset)}
-                        aria-pressed={isActive}
-                        style={
-                          isActive
-                            ? {
-                                backgroundColor: 'var(--vn-accent-soft)',
-                                boxShadow: `inset 0 0 0 1.5px ${appearance.accentColor}`,
-                                color: 'var(--vn-text)',
-                              }
-                            : undefined
-                        }
-                        className={`flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium transition-[background-color,color,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                          isActive
-                            ? ''
-                            : 'bg-[var(--vn-card)] text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
-                        }`}
-                      >
-                        <span className="flex shrink-0 -space-x-1.5">
-                          <span
-                            style={{
-                              backgroundColor: preset.bgColor,
-                              boxShadow: 'inset 0 0 0 1px rgba(128,128,128,0.35)',
-                            }}
-                            className="h-4 w-4 rounded-full"
-                          />
-                          <span
-                            style={{
-                              backgroundColor: preset.cardBgColor,
-                              boxShadow: 'inset 0 0 0 1px rgba(128,128,128,0.35)',
-                            }}
-                            className="h-4 w-4 rounded-full"
-                          />
-                          <span
-                            style={{
-                              backgroundColor: preset.accentColor,
-                              boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.2)',
-                            }}
-                            className="h-4 w-4 rounded-full"
-                          />
-                        </span>
-                        <span className="truncate">{preset.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-
-              {/* Cores personalizadas sem caixas aninhadas e com amostras limpas */}
-              <section className="border-t border-[var(--vn-border-subtle)] pt-5">
-                <h3 className="mb-3 text-[13px] font-semibold text-[var(--vn-text)]">
-                  Cores personalizadas
-                </h3>
-                <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 sm:gap-x-3 sm:gap-y-1.5">
-                  {COLOR_PICKERS.map((item) => (
-                    <label
-                      key={item.key}
-                      className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2 transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--vn-card)]"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span
-                          style={{
-                            backgroundColor: appearance[item.key],
-                            boxShadow:
-                              'inset 0 0 0 1px rgba(128, 128, 128, 0.35)',
-                          }}
-                          className="relative h-7 w-7 shrink-0 overflow-hidden rounded-lg"
-                        >
-                          <input
-                            type="color"
-                            value={appearance[item.key]}
-                            onChange={(event) =>
-                              handleColorChange(item.key, event.target.value)
-                            }
-                            aria-label={item.label}
-                            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                          />
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block truncate text-[13px] font-medium text-[var(--vn-text)]">
-                            {item.label}
-                          </span>
-                          <span className="block text-[13px] text-[var(--vn-muted)] opacity-75 tabular-nums">
-                            {appearance[item.key]}
-                          </span>
-                        </span>
-                      </div>
-                    </label>
-                  ))}
-                </div>
-              </section>
-
-              {/* Visual e dimensões dos retângulos */}
-              <section className="space-y-4 border-t border-[var(--vn-border-subtle)] pt-5">
-                <h3 className="text-[13px] font-semibold text-[var(--vn-text)]">
-                  Visual dos cartões
-                </h3>
-
-                <RangeField
-                  id="voznota-cardwidth-range"
-                  label="Largura"
-                  valueLabel={`${appearance.cardWidthPercent}%`}
-                  value={appearance.cardWidthPercent}
-                  min={45}
-                  max={100}
-                  step={5}
-                  accentColor={appearance.accentColor}
-                  onChange={(value) =>
-                    onChangeAppearance({ cardWidthPercent: value })
-                  }
-                />
-
-                <RangeField
-                  id="voznota-cardheight-range"
-                  label="Altura mínima"
-                  valueLabel={
-                    appearance.cardMinHeight === 0
-                      ? 'Automática'
-                      : `${appearance.cardMinHeight} px`
-                  }
-                  value={appearance.cardMinHeight}
-                  min={0}
-                  max={280}
-                  step={10}
-                  accentColor={appearance.accentColor}
-                  onChange={(value) =>
-                    onChangeAppearance({ cardMinHeight: value })
-                  }
-                />
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <RangeField
-                    id="voznota-cardpad-range"
-                    label="Respiro interno"
-                    valueLabel={`${appearance.cardPaddingY} px`}
-                    value={appearance.cardPaddingY}
-                    min={6}
-                    max={36}
-                    step={2}
-                    accentColor={appearance.accentColor}
-                    onChange={(value) =>
-                      onChangeAppearance({ cardPaddingY: value })
-                    }
-                  />
-
-                  <RangeField
-                    id="voznota-cardgap-range"
-                    label="Espaço entre notas"
-                    valueLabel={`${appearance.cardGap} px`}
-                    value={appearance.cardGap}
-                    min={4}
-                    max={28}
-                    step={2}
-                    accentColor={appearance.accentColor}
-                    onChange={(value) => onChangeAppearance({ cardGap: value })}
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <RangeField
-                    id="voznota-cardradius-range"
-                    label="Cantos arredondados"
-                    valueLabel={`${appearance.cardRadius} px`}
-                    value={appearance.cardRadius}
-                    min={0}
-                    max={24}
-                    step={2}
-                    accentColor={appearance.accentColor}
-                    onChange={(value) =>
-                      onChangeAppearance({ cardRadius: value })
-                    }
-                  />
-
-                  <RangeField
-                    id="voznota-cardborder-range"
-                    label="Espessura da borda"
-                    valueLabel={
-                      appearance.cardBorderWidth === 0
-                        ? 'Sem borda'
-                        : `${appearance.cardBorderWidth} px`
-                    }
-                    value={appearance.cardBorderWidth}
-                    min={0}
-                    max={3}
-                    step={1}
-                    accentColor={appearance.accentColor}
-                    onChange={(value) =>
-                      onChangeAppearance({ cardBorderWidth: value })
-                    }
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="voznota-shadow-select"
-                    className="mb-1.5 block text-[13px] font-medium text-[var(--vn-text)]"
-                  >
-                    Sombra
-                  </label>
-                  <div className="relative">
-                    <select
-                      id="voznota-shadow-select"
-                      value={appearance.cardShadow}
-                      onChange={(event) =>
-                        onChangeAppearance({
-                          cardShadow: event.target.value as CardShadowStyle,
-                        })
-                      }
-                      className="w-full cursor-pointer appearance-none rounded-xl border border-transparent bg-[var(--vn-card)] px-3.5 py-2.5 pr-9 text-[13px] text-[var(--vn-text)] transition-[border-color,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[var(--vn-border)] focus:border-[var(--vn-accent)] focus:outline-none"
-                    >
-                      {CARD_SHADOW_OPTIONS.map((option) => (
-                        <option
-                          key={option.value}
-                          value={option.value}
-                          style={{
-                            backgroundColor: appearance.cardBgColor,
-                            color: appearance.textColor,
-                          }}
-                        >
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-[var(--vn-muted)]" />
-                  </div>
-                </div>
-              </section>
-
-              {renderResetButton('Restaurar cores e visual padrão')}
-            </div>
-          )}
-
-          {activeTab === 'font' && (
-            <div className="space-y-6">
-              {renderLivePreview()}
-
-              <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="voznota-font-select"
-                    className="mb-1.5 block text-[13px] font-medium text-[var(--vn-text)]"
-                  >
-                    Tipo de fonte
-                  </label>
-                  <div className="relative">
-                    <select
-                      id="voznota-font-select"
-                      value={appearance.fontFamily}
-                      onChange={(event) =>
-                        onChangeAppearance({
-                          fontFamily: event.target.value as FontFamilyId,
-                        })
-                      }
-                      className="w-full cursor-pointer appearance-none rounded-xl border border-transparent bg-[var(--vn-card)] px-3.5 py-2.5 pr-9 text-[13px] text-[var(--vn-text)] transition-[border-color,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[var(--vn-border)] focus:border-[var(--vn-accent)] focus:outline-none"
-                    >
-                      {FONT_OPTIONS.map((option) => (
-                        <option
-                          key={option.id}
-                          value={option.id}
-                          style={{
-                            backgroundColor: appearance.cardBgColor,
-                            color: appearance.textColor,
-                          }}
-                        >
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-[var(--vn-muted)]" />
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="voznota-weight-select"
-                    className="mb-1.5 block text-[13px] font-medium text-[var(--vn-text)]"
-                  >
-                    Peso da fonte
-                  </label>
-                  <div className="relative">
-                    <select
-                      id="voznota-weight-select"
-                      value={appearance.fontWeight}
-                      onChange={(event) =>
-                        onChangeAppearance({
-                          fontWeight: Number(
-                            event.target.value,
-                          ) as FontWeightValue,
-                        })
-                      }
-                      className="w-full cursor-pointer appearance-none rounded-xl border border-transparent bg-[var(--vn-card)] px-3.5 py-2.5 pr-9 text-[13px] text-[var(--vn-text)] transition-[border-color,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[var(--vn-border)] focus:border-[var(--vn-accent)] focus:outline-none"
-                    >
-                      {FONT_WEIGHT_OPTIONS.map((option) => (
-                        <option
-                          key={option.value}
-                          value={option.value}
-                          style={{
-                            backgroundColor: appearance.cardBgColor,
-                            color: appearance.textColor,
-                          }}
-                        >
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-[var(--vn-muted)]" />
-                  </div>
-                </div>
-              </section>
-
-              <section className="space-y-4 border-t border-[var(--vn-border-subtle)] pt-5">
-                <RangeField
-                  id="voznota-fontsize-range"
-                  label="Tamanho do texto"
-                  valueLabel={`${appearance.fontSize} px`}
-                  value={appearance.fontSize}
-                  min={12}
-                  max={24}
-                  step={1}
-                  accentColor={appearance.accentColor}
-                  onChange={(value) => onChangeAppearance({ fontSize: value })}
-                />
-
-                <RangeField
-                  id="voznota-lineheight-range"
-                  label="Altura da linha"
-                  valueLabel={`${appearance.lineHeight.toFixed(2).replace('.', ',')}×`}
-                  value={appearance.lineHeight}
-                  min={1.2}
-                  max={2.2}
-                  step={0.05}
-                  accentColor={appearance.accentColor}
-                  onChange={(value) =>
-                    onChangeAppearance({ lineHeight: value })
-                  }
-                />
-              </section>
-
-              <section className="space-y-4 border-t border-[var(--vn-border-subtle)] pt-5">
-                <h3 className="text-[13px] font-semibold text-[var(--vn-text)]">
-                  Horário da nota
-                </h3>
-
-                <div>
-                  <label
-                    htmlFor="voznota-tspos-select"
-                    className="mb-1.5 block text-[13px] font-medium text-[var(--vn-text)]"
-                  >
-                    Posição do horário
-                  </label>
-                  <div className="relative">
-                    <select
-                      id="voznota-tspos-select"
-                      value={appearance.timestampPosition}
-                      onChange={(event) =>
-                        onChangeAppearance({
-                          timestampPosition: event.target
-                            .value as TimestampPosition,
-                        })
-                      }
-                      className="w-full cursor-pointer appearance-none rounded-xl border border-transparent bg-[var(--vn-card)] px-3.5 py-2.5 pr-9 text-[13px] text-[var(--vn-text)] transition-[border-color,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[var(--vn-border)] focus:border-[var(--vn-accent)] focus:outline-none"
-                    >
-                      {TIMESTAMP_POSITION_OPTIONS.map((option) => (
-                        <option
-                          key={option.value}
-                          value={option.value}
-                          style={{
-                            backgroundColor: appearance.cardBgColor,
-                            color: appearance.textColor,
-                          }}
-                        >
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-[var(--vn-muted)]" />
-                  </div>
-                </div>
-
-                {appearance.timestampPosition !== 'hidden' && (
-                  <RangeField
-                    id="voznota-tssize-range"
-                    label="Tamanho do horário"
-                    valueLabel={`${appearance.timestampSize} px`}
-                    value={appearance.timestampSize}
-                    min={10}
-                    max={18}
-                    step={1}
-                    accentColor={appearance.accentColor}
-                    onChange={(value) =>
-                      onChangeAppearance({ timestampSize: value })
-                    }
-                  />
-                )}
-              </section>
-
-              {renderResetButton('Restaurar aparência padrão')}
-            </div>
-          )}
-
-          {activeTab === 'layout' && (
-            <div className="space-y-6">
-              {/* Prévia do painel sem moldura dupla */}
-              <div
-                style={{
-                  backgroundColor: appearance.bgColor,
-                  fontFamily: getFontFamilyStack(appearance.fontFamily),
-                }}
-                className="overflow-hidden rounded-xl transition-colors duration-150"
+              <button
+                ref={closeButtonRef}
+                type="button"
+                onClick={onClose}
+                aria-label="Fechar ajustes"
+                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-[var(--vn-muted)] transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--vn-card)] hover:text-[var(--vn-text)]"
               >
-                <div
-                  style={{
-                    backgroundColor: appearance.tabBarBgColor,
-                    borderColor: appearance.borderColor,
-                  }}
-                  className="flex items-end gap-1 border-b px-3 pt-2"
-                >
-                  <div
-                    style={{
-                      backgroundColor: appearance.cardBgColor,
-                      color: appearance.textColor,
-                    }}
-                    className="relative -mb-px truncate rounded-t-lg px-3 py-1.5 text-[13px] font-semibold"
-                  >
-                    <span
-                      aria-hidden="true"
-                      style={{ backgroundColor: appearance.accentColor }}
-                      className="absolute top-0 right-2 left-2 h-[2px] rounded-full"
-                    />
-                    {appearance.principalTabName}
-                  </div>
-                  <div
-                    style={{ color: appearance.mutedTextColor }}
-                    className="truncate px-3 py-1.5 text-[13px]"
-                  >
-                    Guia 2
-                  </div>
-                </div>
+                <CloseIcon className="h-5 w-5" />
+              </button>
+            </div>
 
-                <div
-                  style={{ backgroundColor: appearance.cardBgColor }}
-                  className="flex items-center justify-between gap-3 px-3 py-2"
-                >
-                  <span
-                    style={{ color: appearance.textColor }}
-                    className="text-[14px] font-bold tracking-[-0.03em]"
+            <div
+              role="tablist"
+              aria-label="Seções de ajustes"
+              className="mt-4 flex items-center gap-1 border-b border-[var(--vn-border-subtle)]"
+            >
+              {SETTINGS_TABS.map((tab) => {
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => handleSwitchTab(tab.id)}
+                    className={`relative flex-1 cursor-pointer px-2 pb-2.5 pt-1 text-[13px] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      isActive
+                        ? 'font-semibold text-[var(--vn-text)]'
+                        : 'font-medium text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
+                    }`}
                   >
-                    VozNota
-                  </span>
-                  <div
-                    style={{
-                      height: `${Math.min(appearance.searchHeight, 36)}px`,
-                      borderRadius: `${Math.max(8, appearance.searchRadius)}px`,
-                      fontSize: `${Math.min(Math.max(13, appearance.searchFontSize), 15)}px`,
-                      backgroundColor: appearance.bgColor,
-                      color: appearance.mutedTextColor,
-                    }}
-                    className="flex w-36 items-center px-3"
-                  >
-                    Buscar notas...
-                  </div>
-                </div>
-
-                <div className="p-3">
-                  <div
-                    style={{
-                      minHeight: `${Math.min(appearance.composerMinHeight, 62)}px`,
-                      borderRadius: `${appearance.composerRadius}px`,
-                      fontSize: `${Math.min(Math.max(13, appearance.composerFontSize), 15)}px`,
-                      backgroundColor: appearance.cardBgColor,
-                      color: appearance.mutedTextColor,
-                    }}
-                    className="flex flex-col justify-between p-3"
-                  >
-                    <span>Escreva uma nota rápida...</span>
-                    <div className="mt-2 flex items-center justify-between">
+                    {tab.label}
+                    {isActive && (
                       <span
-                        style={{ color: appearance.accentColor }}
-                        className="text-[13px] font-medium"
-                      >
-                        Gravar · Foto
+                        aria-hidden="true"
+                        style={{ backgroundColor: 'var(--vn-accent)' }}
+                        className="vn-tab-accent-in absolute right-1 bottom-0 left-1 h-[2px] rounded-full"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Conteúdo rolável sem prévia duplicada */}
+          <div className="vn-scroll flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+            {activeTab === 'appearance' && (
+              <div key="appearance" className="vn-animate-fade-up space-y-6">
+                {/* Destaque rápido em 1 toque */}
+                <section>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 flex-col">
+                      <span className="text-[13px] font-medium text-[var(--vn-text)]">
+                        Cor de destaque
                       </span>
-                      <span
-                        style={{
-                          backgroundColor: appearance.accentColor,
-                          color: appearance.bgColor,
-                        }}
-                        className="rounded-md px-2 py-0.5 text-[13px] font-semibold"
-                      >
-                        Salvar
+                      <span className="mt-0.5 text-[12px] text-[var(--vn-muted)] tabular-nums">
+                        {appearance.accentColor.toUpperCase()}
                       </span>
                     </div>
+                    <div className="flex items-center gap-2">
+                      {ACCENT_SWATCHES.map((swatch) => {
+                        const selected =
+                          appearance.accentColor.toUpperCase() === swatch.color;
+                        return (
+                          <button
+                            key={swatch.color}
+                            type="button"
+                            onClick={() =>
+                              handleColorChange('accentColor', swatch.color)
+                            }
+                            aria-label={`Destaque ${swatch.label}`}
+                            aria-pressed={selected}
+                            title={swatch.label}
+                            style={{
+                              backgroundColor: swatch.color,
+                              boxShadow: selected
+                                ? `0 0 0 2px var(--vn-bg), 0 0 0 3.5px ${swatch.color}`
+                                : 'inset 0 0 0 1px rgba(0,0,0,0.2)',
+                            }}
+                            className="h-6 w-6 cursor-pointer rounded-full transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-110"
+                          />
+                        );
+                      })}
+                      <label
+                        title="Escolher outra cor"
+                        style={{
+                          background:
+                            'conic-gradient(#ef4444, #f59e0b, #10b981, #3b82f6, #a855f7, #ec4899, #ef4444)',
+                          boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.2)',
+                        }}
+                        className="relative h-6 w-6 shrink-0 cursor-pointer overflow-hidden rounded-full transition-transform duration-150 hover:scale-110"
+                      >
+                        <input
+                          type="color"
+                          value={appearance.accentColor}
+                          onChange={(event) =>
+                            handleColorChange('accentColor', event.target.value)
+                          }
+                          aria-label="Cor de destaque personalizada"
+                          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                        />
+                      </label>
+                    </div>
                   </div>
+                </section>
+
+                {/* Texto */}
+                <section className="space-y-4 border-t border-[var(--vn-border-subtle)] pt-5">
+                  <div>
+                    <label
+                      htmlFor="voznota-font-select"
+                      className="mb-1.5 block text-[13px] font-medium text-[var(--vn-text)]"
+                    >
+                      Fonte das notas
+                    </label>
+                    <div className="relative">
+                      <select
+                        id="voznota-font-select"
+                        value={appearance.fontFamily}
+                        onChange={(event) =>
+                          onChangeAppearance({
+                            fontFamily: event.target.value as FontFamilyId,
+                          })
+                        }
+                        className="w-full cursor-pointer appearance-none rounded-xl border border-transparent bg-[var(--vn-card)] px-3.5 py-2.5 pr-9 text-[13px] text-[var(--vn-text)] transition-[border-color,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[var(--vn-border)] focus:border-[var(--vn-accent)] focus:outline-none"
+                      >
+                        {FONT_OPTIONS.map((option) => (
+                          <option
+                            key={option.id}
+                            value={option.id}
+                            style={{
+                              backgroundColor: appearance.cardBgColor,
+                              color: appearance.textColor,
+                            }}
+                          >
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-[var(--vn-muted)]" />
+                    </div>
+                  </div>
+
+                  <RangeField
+                    id="voznota-fontsize-range"
+                    label="Tamanho do texto"
+                    valueLabel={`${appearance.fontSize} px`}
+                    value={appearance.fontSize}
+                    min={12}
+                    max={24}
+                    step={1}
+                    stepButtons
+                    onChange={(value) => onChangeAppearance({ fontSize: value })}
+                  />
+                </section>
+
+                {/* Estilo rápido das notas */}
+                <section className="space-y-4 border-t border-[var(--vn-border-subtle)] pt-5">
+                  <SegmentedRow
+                    label="Espaçamento"
+                    options={DENSITY_OPTIONS.map((option) => ({
+                      id: option.id,
+                      label: option.label,
+                      active: activeDensityId === option.id,
+                      onSelect: () =>
+                        onChangeAppearance({
+                          cardPaddingY: option.cardPaddingY,
+                          cardGap: option.cardGap,
+                          lineHeight: option.lineHeight,
+                        }),
+                    }))}
+                  />
+
+                  <SegmentedRow
+                    label="Cantos das notas"
+                    options={SHAPE_OPTIONS.map((option) => ({
+                      id: option.id,
+                      label: option.label,
+                      active: activeShapeId === option.id,
+                      onSelect: () =>
+                        onChangeAppearance({
+                          cardRadius: option.cardRadius,
+                          composerRadius: option.composerRadius,
+                        }),
+                    }))}
+                  />
+
+                  <SegmentedRow
+                    label="Largura da leitura"
+                    options={WIDTH_OPTIONS.map((option) => ({
+                      id: option.id,
+                      label: option.label,
+                      active: activeWidthId === option.id,
+                      onSelect: () =>
+                        onChangeAppearance({ cardWidthPercent: option.value }),
+                    }))}
+                  />
+
+                  <SegmentedRow
+                    label="Horário na nota"
+                    options={[
+                      {
+                        id: 'top',
+                        label: 'Topo',
+                        active: activeTimestampGroup === 'top',
+                        onSelect: () =>
+                          onChangeAppearance({
+                            timestampPosition:
+                              appearance.timestampPosition === 'top-left'
+                                ? 'top-left'
+                                : 'top-right',
+                          }),
+                      },
+                      {
+                        id: 'bottom',
+                        label: 'Base',
+                        active: activeTimestampGroup === 'bottom',
+                        onSelect: () =>
+                          onChangeAppearance({
+                            timestampPosition: 'bottom-right',
+                          }),
+                      },
+                      {
+                        id: 'hidden',
+                        label: 'Oculto',
+                        active: activeTimestampGroup === 'hidden',
+                        onSelect: () =>
+                          onChangeAppearance({ timestampPosition: 'hidden' }),
+                      },
+                    ]}
+                  />
+                </section>
+
+                {/* Ajustes avançados recolhíveis */}
+                <section className="border-t border-[var(--vn-border-subtle)] pt-4">
+                  <button
+                    type="button"
+                    aria-expanded={showAdvanced}
+                    onClick={() => setShowAdvanced((prev) => !prev)}
+                    className="flex w-full cursor-pointer items-center justify-between py-1 text-[13px] font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:text-[var(--vn-text)]"
+                  >
+                    <span>Ajustes avançados</span>
+                    <ChevronDownIcon
+                      className={`h-4 w-4 transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        showAdvanced ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {showAdvanced && (
+                    <div className="vn-animate-fade-up mt-4 space-y-5">
+                      <div>
+                        <h4 className="mb-2.5 text-[13px] font-semibold text-[var(--vn-text)]">
+                          Cores individuais
+                        </h4>
+                        <div className="grid grid-cols-2 gap-1">
+                          {COLOR_PICKERS.map((item) => (
+                            <label
+                              key={item.key}
+                              className="flex cursor-pointer items-center gap-2.5 rounded-xl px-2 py-1.5 transition-colors duration-150 hover:bg-[var(--vn-card)]"
+                            >
+                              <span
+                                style={{
+                                  backgroundColor: appearance[item.key],
+                                  boxShadow:
+                                    'inset 0 0 0 1px rgba(128,128,128,0.35)',
+                                }}
+                                className="relative h-6 w-6 shrink-0 overflow-hidden rounded-md"
+                              >
+                                <input
+                                  type="color"
+                                  value={appearance[item.key]}
+                                  onChange={(event) =>
+                                    handleColorChange(
+                                      item.key,
+                                      event.target.value,
+                                    )
+                                  }
+                                  aria-label={item.label}
+                                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                                />
+                              </span>
+                              <span className="min-w-0 truncate text-[13px] text-[var(--vn-text)]">
+                                {item.label}
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label
+                            htmlFor="voznota-weight-select"
+                            className="mb-1.5 block text-[13px] font-medium text-[var(--vn-text)]"
+                          >
+                            Peso da fonte
+                          </label>
+                          <div className="relative">
+                            <select
+                              id="voznota-weight-select"
+                              value={appearance.fontWeight}
+                              onChange={(event) =>
+                                onChangeAppearance({
+                                  fontWeight: Number(
+                                    event.target.value,
+                                  ) as FontWeightValue,
+                                })
+                              }
+                              className="w-full cursor-pointer appearance-none rounded-xl border border-transparent bg-[var(--vn-card)] px-3 py-2 pr-8 text-[13px] text-[var(--vn-text)] focus:border-[var(--vn-accent)] focus:outline-none"
+                            >
+                              {FONT_WEIGHT_OPTIONS.map((option) => (
+                                <option
+                                  key={option.value}
+                                  value={option.value}
+                                  style={{
+                                    backgroundColor: appearance.cardBgColor,
+                                    color: appearance.textColor,
+                                  }}
+                                >
+                                  {option.label}
+                                </option>
+                              ))}
+                            </select>
+                            <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-[var(--vn-muted)]" />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="voznota-shadow-select"
+                            className="mb-1.5 block text-[13px] font-medium text-[var(--vn-text)]"
+                          >
+                            Sombra
+                          </label>
+                          <div className="relative">
+                            <select
+                              id="voznota-shadow-select"
+                              value={appearance.cardShadow}
+                              onChange={(event) =>
+                                onChangeAppearance({
+                                  cardShadow: event.target
+                                    .value as CardShadowStyle,
+                                })
+                              }
+                              className="w-full cursor-pointer appearance-none rounded-xl border border-transparent bg-[var(--vn-card)] px-3 py-2 pr-8 text-[13px] text-[var(--vn-text)] focus:border-[var(--vn-accent)] focus:outline-none"
+                            >
+                              {CARD_SHADOW_OPTIONS.map((option) => (
+                                <option
+                                  key={option.value}
+                                  value={option.value}
+                                  style={{
+                                    backgroundColor: appearance.cardBgColor,
+                                    color: appearance.textColor,
+                                  }}
+                                >
+                                  {option.label}
+                                </option>
+                              ))}
+                            </select>
+                            <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-[var(--vn-muted)]" />
+                          </div>
+                        </div>
+                      </div>
+
+                      <RangeField
+                        id="voznota-lineheight-range"
+                        label="Altura da linha"
+                        valueLabel={`${appearance.lineHeight.toFixed(2).replace('.', ',')}×`}
+                        value={appearance.lineHeight}
+                        min={1.2}
+                        max={2.2}
+                        step={0.05}
+                        onChange={(value) =>
+                          onChangeAppearance({ lineHeight: value })
+                        }
+                      />
+
+                      <RangeField
+                        id="voznota-cardborder-range"
+                        label="Espessura da borda"
+                        valueLabel={
+                          appearance.cardBorderWidth === 0
+                            ? 'Sem borda'
+                            : `${appearance.cardBorderWidth} px`
+                        }
+                        value={appearance.cardBorderWidth}
+                        min={0}
+                        max={3}
+                        step={1}
+                        onChange={(value) =>
+                          onChangeAppearance({ cardBorderWidth: value })
+                        }
+                      />
+
+                      <RangeField
+                        id="voznota-cardheight-range"
+                        label="Altura mínima do cartão"
+                        valueLabel={
+                          appearance.cardMinHeight === 0
+                            ? 'Automática'
+                            : `${appearance.cardMinHeight} px`
+                        }
+                        value={appearance.cardMinHeight}
+                        min={0}
+                        max={280}
+                        step={10}
+                        onChange={(value) =>
+                          onChangeAppearance({ cardMinHeight: value })
+                        }
+                      />
+
+                      <div>
+                        <label
+                          htmlFor="voznota-tspos-select"
+                          className="mb-1.5 block text-[13px] font-medium text-[var(--vn-text)]"
+                        >
+                          Alinhamento do horário
+                        </label>
+                        <div className="relative">
+                          <select
+                            id="voznota-tspos-select"
+                            value={appearance.timestampPosition}
+                            onChange={(event) =>
+                              onChangeAppearance({
+                                timestampPosition: event.target
+                                  .value as TimestampPosition,
+                              })
+                            }
+                            className="w-full cursor-pointer appearance-none rounded-xl border border-transparent bg-[var(--vn-card)] px-3 py-2 pr-8 text-[13px] text-[var(--vn-text)] focus:border-[var(--vn-accent)] focus:outline-none"
+                          >
+                            {TIMESTAMP_POSITION_OPTIONS.map((option) => (
+                              <option
+                                key={option.value}
+                                value={option.value}
+                                style={{
+                                  backgroundColor: appearance.cardBgColor,
+                                  color: appearance.textColor,
+                                }}
+                              >
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-[var(--vn-muted)]" />
+                        </div>
+                      </div>
+
+                      {appearance.timestampPosition !== 'hidden' && (
+                        <RangeField
+                          id="voznota-tssize-range"
+                          label="Tamanho do horário"
+                          valueLabel={`${appearance.timestampSize} px`}
+                          value={appearance.timestampSize}
+                          min={10}
+                          max={18}
+                          step={1}
+                          onChange={(value) =>
+                            onChangeAppearance({ timestampSize: value })
+                          }
+                        />
+                      )}
+
+                      <RangeField
+                        id="voznota-composerfont-range"
+                        label="Texto da barra inferior"
+                        valueLabel={`${appearance.composerFontSize} px`}
+                        value={appearance.composerFontSize}
+                        min={14}
+                        max={22}
+                        step={1}
+                        onChange={(value) =>
+                          onChangeAppearance({ composerFontSize: value })
+                        }
+                      />
+                    </div>
+                  )}
+                </section>
+
+                <div className="space-y-2 border-t border-[var(--vn-border-subtle)] pt-4">
+                  <button
+                    type="button"
+                    onClick={handleResetVisual}
+                    className="flex min-h-[40px] w-full cursor-pointer items-center justify-center rounded-xl bg-transparent px-4 text-[13px] font-medium text-[var(--vn-muted)] transition-[background-color,color] duration-150 hover:bg-[var(--vn-card)] hover:text-[var(--vn-text)]"
+                  >
+                    Restaurar visual padrão
+                  </button>
+                  {resetNotice && (
+                    <p
+                      role="status"
+                      aria-live="polite"
+                      style={{ color: 'var(--vn-accent)' }}
+                      className="vn-animate-fade-up text-center text-[13px] font-medium"
+                    >
+                      Visual padrão restaurado.
+                    </p>
+                  )}
                 </div>
               </div>
+            )}
 
-              <section className="space-y-3 border-t border-[var(--vn-border-subtle)] pt-5">
-                <h3 className="text-[13px] font-semibold text-[var(--vn-text)]">
-                  Barra superior e guias
-                </h3>
-                <div>
+            {activeTab === 'voice' && (
+              <div key="voice" className="vn-animate-fade-up space-y-6">
+                <section>
+                  <label
+                    htmlFor="voznota-language-select"
+                    className="mb-1.5 block text-[13px] font-medium text-[var(--vn-text)]"
+                  >
+                    Idioma da transcrição
+                  </label>
+                  <div className="relative">
+                    <select
+                      id="voznota-language-select"
+                      value={settings.language}
+                      onChange={(event) => {
+                        stopVoiceTest();
+                        onChangeLanguage(event.target.value as SpeechLanguage);
+                      }}
+                      className="w-full cursor-pointer appearance-none rounded-xl border border-transparent bg-[var(--vn-card)] px-3.5 py-2.5 pr-10 text-[13px] text-[var(--vn-text)] transition-[border-color,background-color] duration-150 hover:border-[var(--vn-border)] focus:border-[var(--vn-accent)] focus:outline-none"
+                    >
+                      {LANGUAGE_OPTIONS.map((option) => (
+                        <option
+                          key={option.value}
+                          value={option.value}
+                          style={{
+                            backgroundColor: appearance.cardBgColor,
+                            color: appearance.textColor,
+                          }}
+                        >
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-[var(--vn-muted)]" />
+                  </div>
+                </section>
+
+                <div className="flex items-center justify-between gap-4 border-t border-[var(--vn-border-subtle)] pt-5">
+                  <div>
+                    <span
+                      id="sound-feedback-label"
+                      className="block text-[13px] font-medium text-[var(--vn-text)]"
+                    >
+                      Sons ao gravar
+                    </span>
+                    <span className="mt-0.5 block text-[13px] text-[var(--vn-muted)]">
+                      Aviso sonoro ao iniciar e salvar
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={settings.soundFeedback}
+                    aria-labelledby="sound-feedback-label"
+                    onClick={onToggleSoundFeedback}
+                    style={
+                      settings.soundFeedback
+                        ? { backgroundColor: 'var(--vn-accent)' }
+                        : undefined
+                    }
+                    className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      settings.soundFeedback ? '' : 'bg-[var(--vn-card)]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        settings.soundFeedback ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <section className="space-y-3 border-t border-[var(--vn-border-subtle)] pt-5">
+                  <RangeField
+                    id="voznota-speechrate-range"
+                    label="Velocidade da leitura em voz alta"
+                    valueLabel={`${settings.speechRate.toFixed(2).replace(/\.?0+$/, '').replace('.', ',')}×`}
+                    value={settings.speechRate}
+                    min={0.75}
+                    max={1.75}
+                    step={0.05}
+                    onChange={(value) => {
+                      if (isTestingVoice) {
+                        stopVoiceTest();
+                      }
+                      onChangeSpeechRate(value);
+                    }}
+                  />
+                  <div
+                    role="group"
+                    aria-label="Atalhos de velocidade"
+                    className="grid grid-cols-4 gap-1 rounded-xl bg-[var(--vn-tabbar-bg)] p-1"
+                  >
+                    {SPEED_PRESETS.map((preset) => {
+                      const active =
+                        Math.abs(settings.speechRate - preset.value) < 0.01;
+                      return (
+                        <button
+                          key={preset.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            if (isTestingVoice) {
+                              stopVoiceTest();
+                            }
+                            onChangeSpeechRate(preset.value);
+                          }}
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: 'var(--vn-card)',
+                                  color: 'var(--vn-text)',
+                                }
+                              : undefined
+                          }
+                          className={`min-h-[34px] cursor-pointer rounded-lg px-1.5 text-[13px] tabular-nums transition-[background-color,color,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                            active
+                              ? 'font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.22)]'
+                              : 'font-medium text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {canSynthesize && (
+                    <button
+                      type="button"
+                      onClick={handleToggleVoiceTest}
+                      style={
+                        isTestingVoice
+                          ? {
+                              backgroundColor: 'var(--vn-accent-soft)',
+                              color: 'var(--vn-accent)',
+                            }
+                          : undefined
+                      }
+                      className={`flex min-h-[40px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-[13px] font-medium transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        isTestingVoice
+                          ? ''
+                          : 'bg-[var(--vn-card)] text-[var(--vn-text)] hover:bg-[var(--vn-surface-alt)]'
+                      }`}
+                    >
+                      {isTestingVoice ? (
+                        <>
+                          <StopSquareIcon className="h-3.5 w-3.5" />
+                          Parar teste
+                        </>
+                      ) : (
+                        <>
+                          <VolumeIcon className="h-4 w-4" />
+                          Ouvir teste
+                        </>
+                      )}
+                    </button>
+                  )}
+                </section>
+
+                <section className="border-t border-[var(--vn-border-subtle)] pt-5">
+                  <h3 className="text-[13px] font-semibold text-[var(--vn-text)]">
+                    Comandos de pontuação por voz
+                  </h3>
+                  <p className="mt-1 text-[13px] text-[var(--vn-muted)]">
+                    Maiúsculas no início e após pontos são automáticas. Diga durante o ditado:
+                  </p>
+                  <div className="mt-3 divide-y divide-[var(--vn-border-subtle)]">
+                    {commands.map((cmd) => (
+                      <div
+                        key={cmd.spoken}
+                        className="flex items-center justify-between py-2 text-[13px]"
+                      >
+                        <span className="text-[var(--vn-text)]">
+                          “{cmd.spoken}”
+                        </span>
+                        <span className="font-semibold text-[var(--vn-accent)] tabular-nums">
+                          {cmd.result}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {activeTab === 'data' && (
+              <div key="data" className="vn-animate-fade-up space-y-6">
+                {/* Resumo limpo e tipográfico */}
+                <section
+                  aria-label="Resumo do armazenamento local"
+                  className="grid grid-cols-3 divide-x divide-[var(--vn-border-subtle)] border-b border-[var(--vn-border-subtle)] pb-5 text-center"
+                >
+                  <div className="px-2">
+                    <span className="block text-[20px] font-bold leading-tight text-[var(--vn-text)] tabular-nums">
+                      {noteCount}
+                    </span>
+                    <span className="mt-0.5 block text-[13px] text-[var(--vn-muted)]">
+                      {noteCount === 1 ? 'nota' : 'notas'}
+                    </span>
+                  </div>
+                  <div className="px-2">
+                    <span className="block text-[20px] font-bold leading-tight text-[var(--vn-text)] tabular-nums">
+                      {folderCount}
+                    </span>
+                    <span className="mt-0.5 block text-[13px] text-[var(--vn-muted)]">
+                      {folderCount === 1 ? 'guia' : 'guias'}
+                    </span>
+                  </div>
+                  <div className="px-2">
+                    <span className="block text-[20px] font-bold leading-tight text-[var(--vn-text)] tabular-nums">
+                      {storageSizeLabel}
+                    </span>
+                    <span className="mt-0.5 block text-[13px] text-[var(--vn-muted)]">
+                      no navegador
+                    </span>
+                  </div>
+                </section>
+
+                <section>
                   <label
                     htmlFor="voznota-principalname-input"
                     className="mb-1.5 block text-[13px] font-medium text-[var(--vn-text)]"
@@ -1162,393 +1496,200 @@ export function SettingsModal({
                         principalTabName: event.target.value || 'Principal',
                       })
                     }
-                    className="w-full rounded-xl border border-transparent bg-[var(--vn-card)] px-3.5 py-2.5 text-[13px] text-[var(--vn-text)] transition-[border-color,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[var(--vn-border)] focus:border-[var(--vn-accent)] focus:outline-none"
+                    className="w-full rounded-xl border border-transparent bg-[var(--vn-card)] px-3.5 py-2.5 text-[13px] text-[var(--vn-text)] transition-[border-color,background-color] duration-150 hover:border-[var(--vn-border)] focus:border-[var(--vn-accent)] focus:outline-none"
                   />
-                </div>
-              </section>
+                  <p className="mt-1.5 text-[13px] text-[var(--vn-muted)]">
+                    Dica: clique duas vezes em qualquer guia no topo para renomear.
+                  </p>
+                </section>
 
-              <section className="space-y-4 border-t border-[var(--vn-border-subtle)] pt-5">
-                <h3 className="text-[13px] font-semibold text-[var(--vn-text)]">
-                  Busca
-                </h3>
+                <section className="space-y-3 border-t border-[var(--vn-border-subtle)] pt-5">
+                  <h3 className="text-[13px] font-semibold text-[var(--vn-text)]">
+                    Backup e restauração
+                  </h3>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <RangeField
-                    id="voznota-searchheight-range"
-                    label="Altura"
-                    valueLabel={`${Math.min(44, Math.max(34, appearance.searchHeight))} px`}
-                    value={Math.min(44, Math.max(34, appearance.searchHeight))}
-                    min={34}
-                    max={44}
-                    step={2}
-                    accentColor={appearance.accentColor}
-                    onChange={(value) =>
-                      onChangeAppearance({ searchHeight: value })
-                    }
-                  />
+                  <div className="flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={handleExportMarkdown}
+                      style={{
+                        backgroundColor: 'var(--vn-accent)',
+                        color: 'var(--vn-accent-ink)',
+                      }}
+                      className="flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-[13px] font-semibold transition-opacity duration-150 hover:opacity-90"
+                    >
+                      <DownloadIcon className="h-4 w-4" />
+                      Exportar backup (.md)
+                    </button>
 
-                  <RangeField
-                    id="voznota-searchradius-range"
-                    label="Cantos"
-                    valueLabel={`${appearance.searchRadius} px`}
-                    value={Math.min(20, Math.max(4, appearance.searchRadius))}
-                    min={4}
-                    max={20}
-                    step={2}
-                    accentColor={appearance.accentColor}
-                    onChange={(value) =>
-                      onChangeAppearance({ searchRadius: value })
-                    }
-                  />
-                </div>
-
-                <RangeField
-                  id="voznota-searchfont-range"
-                  label="Tamanho do texto"
-                  valueLabel={`${appearance.searchFontSize} px`}
-                  value={Math.min(18, appearance.searchFontSize)}
-                  min={12}
-                  max={18}
-                  step={1}
-                  accentColor={appearance.accentColor}
-                  onChange={(value) =>
-                    onChangeAppearance({ searchFontSize: value })
-                  }
-                />
-              </section>
-
-              <section className="space-y-4 border-t border-[var(--vn-border-subtle)] pt-5">
-                <h3 className="text-[13px] font-semibold text-[var(--vn-text)]">
-                  Caixa de nova nota
-                </h3>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <RangeField
-                    id="voznota-composerheight-range"
-                    label="Altura mínima"
-                    valueLabel={`${appearance.composerMinHeight} px`}
-                    value={appearance.composerMinHeight}
-                    min={36}
-                    max={96}
-                    step={4}
-                    accentColor={appearance.accentColor}
-                    onChange={(value) =>
-                      onChangeAppearance({ composerMinHeight: value })
-                    }
-                  />
-
-                  <RangeField
-                    id="voznota-composerradius-range"
-                    label="Cantos"
-                    valueLabel={`${appearance.composerRadius} px`}
-                    value={Math.min(24, Math.max(6, appearance.composerRadius))}
-                    min={6}
-                    max={24}
-                    step={2}
-                    accentColor={appearance.accentColor}
-                    onChange={(value) =>
-                      onChangeAppearance({ composerRadius: value })
-                    }
-                  />
-                </div>
-
-                <RangeField
-                  id="voznota-composerfont-range"
-                  label="Tamanho do texto"
-                  valueLabel={`${appearance.composerFontSize} px`}
-                  value={appearance.composerFontSize}
-                  min={12}
-                  max={22}
-                  step={1}
-                  accentColor={appearance.accentColor}
-                  onChange={(value) =>
-                    onChangeAppearance({ composerFontSize: value })
-                  }
-                />
-              </section>
-
-              {renderResetButton('Restaurar aparência padrão')}
-            </div>
-          )}
-
-          {activeTab === 'general' && (
-            <div className="space-y-6">
-              {/* Idioma */}
-              <section>
-                <label
-                  htmlFor="voznota-language-select"
-                  className="mb-1.5 block text-[13px] font-medium text-[var(--vn-text)]"
-                >
-                  Idioma da transcrição
-                </label>
-                <div className="relative">
-                  <select
-                    id="voznota-language-select"
-                    value={settings.language}
-                    onChange={(event) =>
-                      onChangeLanguage(event.target.value as SpeechLanguage)
-                    }
-                    className="w-full cursor-pointer appearance-none rounded-xl border border-transparent bg-[var(--vn-card)] px-3.5 py-2.5 pr-10 text-[13px] text-[var(--vn-text)] transition-[border-color,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[var(--vn-border)] focus:border-[var(--vn-accent)] focus:outline-none"
-                  >
-                    {LANGUAGE_OPTIONS.map((option) => (
-                      <option
-                        key={option.value}
-                        value={option.value}
-                        style={{
-                          backgroundColor: appearance.cardBgColor,
-                          color: appearance.textColor,
-                        }}
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyMarkdown()}
+                        className="flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--vn-card)] px-3 text-[13px] font-medium text-[var(--vn-text)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)]"
                       >
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-[var(--vn-muted)]" />
-                </div>
-              </section>
+                        <CopyIcon className="h-3.5 w-3.5" />
+                        Copiar (.md)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleExportJson}
+                        className="flex min-h-[40px] cursor-pointer items-center justify-center rounded-xl bg-[var(--vn-card)] px-3 text-[13px] font-medium text-[var(--vn-text)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)]"
+                      >
+                        Exportar (.json)
+                      </button>
+                    </div>
 
-              {/* Sons de feedback */}
-              <div className="flex items-center justify-between gap-4 border-t border-[var(--vn-border-subtle)] pt-5">
-                <span
-                  id="sound-feedback-label"
-                  className="text-[13px] font-medium text-[var(--vn-text)]"
-                >
-                  Sons de retorno
-                </span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={settings.soundFeedback}
-                  aria-labelledby="sound-feedback-label"
-                  onClick={onToggleSoundFeedback}
-                  style={
-                    settings.soundFeedback
-                      ? { backgroundColor: 'var(--vn-accent)' }
-                      : undefined
-                  }
-                  className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                    settings.soundFeedback ? '' : 'bg-[var(--vn-card)]'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                      settings.soundFeedback ? 'translate-x-6' : 'translate-x-1'
-                    }`}
-                  />
-                </button>
-              </div>
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleTriggerImport}
+                        className="flex min-h-[40px] cursor-pointer items-center justify-center rounded-xl bg-transparent px-3 text-[13px] font-medium text-[var(--vn-muted)] transition-[background-color,color] duration-150 hover:bg-[var(--vn-card)] hover:text-[var(--vn-text)]"
+                      >
+                        Importar arquivo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFeedback(null);
+                          setPasteImportOpen((open) => !open);
+                        }}
+                        style={
+                          pasteImportOpen
+                            ? {
+                                backgroundColor: 'var(--vn-accent-soft)',
+                                color: 'var(--vn-accent)',
+                              }
+                            : undefined
+                        }
+                        className={`flex min-h-[40px] cursor-pointer items-center justify-center rounded-xl px-3 text-[13px] font-medium transition-[background-color,color] duration-150 ${
+                          pasteImportOpen
+                            ? ''
+                            : 'bg-transparent text-[var(--vn-muted)] hover:bg-[var(--vn-card)] hover:text-[var(--vn-text)]'
+                        }`}
+                      >
+                        Colar .md
+                      </button>
+                    </div>
 
-              {/* Velocidade da leitura */}
-              <section>
-                <RangeField
-                  id="voznota-speechrate-range"
-                  label="Velocidade da leitura em voz alta"
-                  valueLabel={`${settings.speechRate.toFixed(2).replace(/\.?0+$/, '')}×`}
-                  value={settings.speechRate}
-                  min={0.75}
-                  max={1.75}
-                  step={0.05}
-                  accentColor={appearance.accentColor}
-                  onChange={onChangeSpeechRate}
-                />
-                <div className="mt-1.5 flex justify-between text-[13px] text-[var(--vn-muted)] opacity-75">
-                  <span>Devagar</span>
-                  <span>Normal (1×)</span>
-                  <span>Rápido</span>
-                </div>
-              </section>
+                    {pasteImportOpen && (
+                      <div className="vn-animate-fade-up space-y-2.5 rounded-xl bg-[var(--vn-tabbar-bg)] p-3">
+                        <textarea
+                          rows={5}
+                          value={pasteImportText}
+                          onChange={(event) =>
+                            setPasteImportText(event.target.value)
+                          }
+                          placeholder="Cole aqui o conteúdo do backup .md (ou .json)..."
+                          aria-label="Colar conteúdo Markdown para importar"
+                          className="vn-scroll w-full resize-y rounded-lg border border-transparent bg-[var(--vn-card)] p-3 text-[13px] leading-relaxed text-[var(--vn-text)] placeholder:text-[var(--vn-muted)] placeholder:opacity-70 focus:border-[var(--vn-accent)] focus:outline-none"
+                        />
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPasteImportText('');
+                              setPasteImportOpen(false);
+                            }}
+                            className="min-h-[36px] cursor-pointer rounded-lg px-3 text-[13px] font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-card)] hover:text-[var(--vn-text)]"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleImportPasted}
+                            disabled={!pasteImportText.trim()}
+                            style={{
+                              backgroundColor: 'var(--vn-accent)',
+                              color: 'var(--vn-accent-ink)',
+                            }}
+                            className="min-h-[36px] cursor-pointer rounded-lg px-3.5 text-[13px] font-semibold transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            Importar tudo
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
-              {/* Backup e exportação */}
-              <section className="space-y-3 border-t border-[var(--vn-border-subtle)] pt-5">
-                <h3 className="text-[13px] font-semibold text-[var(--vn-text)]">
-                  Backup e exportação
-                </h3>
-
-                <div className="flex flex-col gap-2">
-                  <button
-                    type="button"
-                    onClick={handleExportMarkdown}
-                    style={{
-                      backgroundColor: 'var(--vn-accent)',
-                      color: 'var(--vn-accent-ink)',
-                    }}
-                    className="flex min-h-[42px] w-full cursor-pointer items-center justify-center rounded-xl px-4 text-[13px] font-semibold transition-opacity duration-150 hover:opacity-90"
-                  >
-                    Exportar backup (.md)
-                  </button>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyMarkdown()}
-                      className="flex min-h-[40px] cursor-pointer items-center justify-center rounded-xl bg-[var(--vn-card)] px-3 text-[13px] font-medium text-[var(--vn-text)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)]"
-                    >
-                      Copiar (.md)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleExportJson}
-                      className="flex min-h-[40px] cursor-pointer items-center justify-center rounded-xl bg-[var(--vn-card)] px-3 text-[13px] font-medium text-[var(--vn-text)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)]"
-                    >
-                      Exportar (.json)
-                    </button>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".md,.markdown,.json,text/markdown,application/json"
+                      onChange={handleFileChange}
+                      className="hidden"
+                      aria-hidden="true"
+                      tabIndex={-1}
+                    />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={handleTriggerImport}
-                      className="flex min-h-[40px] cursor-pointer items-center justify-center rounded-xl bg-transparent px-3 text-[13px] font-medium text-[var(--vn-muted)] transition-[background-color,color] duration-150 hover:bg-[var(--vn-card)] hover:text-[var(--vn-text)]"
-                    >
-                      Importar arquivo
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFeedback(null);
-                        setPasteImportOpen((open) => !open);
-                      }}
+                  {feedback && (
+                    <p
+                      role="status"
+                      aria-live="polite"
                       style={
-                        pasteImportOpen
+                        feedback.tone === 'success'
                           ? {
                               backgroundColor: 'var(--vn-accent-soft)',
                               color: 'var(--vn-accent)',
                             }
                           : undefined
                       }
-                      className={`flex min-h-[40px] cursor-pointer items-center justify-center rounded-xl px-3 text-[13px] font-medium transition-[background-color,color] duration-150 ${
-                        pasteImportOpen
-                          ? ''
-                          : 'bg-transparent text-[var(--vn-muted)] hover:bg-[var(--vn-card)] hover:text-[var(--vn-text)]'
+                      className={`rounded-xl px-3.5 py-2.5 text-[13px] font-medium ${
+                        feedback.tone === 'error'
+                          ? 'bg-[#E05252]/15 text-[#E05252]'
+                          : ''
                       }`}
                     >
-                      Colar .md
-                    </button>
-                  </div>
+                      {feedback.text}
+                    </p>
+                  )}
+                </section>
 
-                  {pasteImportOpen && (
-                    <div className="vn-animate-fade-up space-y-2.5 rounded-xl bg-[var(--vn-tabbar-bg)] p-3">
-                      <textarea
-                        rows={5}
-                        value={pasteImportText}
-                        onChange={(event) =>
-                          setPasteImportText(event.target.value)
-                        }
-                        placeholder="Cole aqui o conteúdo do backup .md (ou .json)..."
-                        aria-label="Colar conteúdo Markdown para importar"
-                        className="vn-scroll w-full resize-y rounded-lg border border-transparent bg-[var(--vn-card)] p-3 text-[13px] leading-relaxed text-[var(--vn-text)] placeholder:text-[var(--vn-muted)] placeholder:opacity-70 focus:border-[var(--vn-accent)] focus:outline-none"
-                      />
-                      <div className="flex items-center justify-end gap-2">
+                <section className="space-y-3 border-t border-[var(--vn-border-subtle)] pt-5">
+                  {!confirmingDeleteAll ? (
+                    <button
+                      type="button"
+                      disabled={noteCount === 0}
+                      onClick={() => {
+                        setFeedback(null);
+                        setConfirmingDeleteAll(true);
+                      }}
+                      className="flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#E05252]/10 px-4 text-[13px] font-medium text-[#E05252] transition-[background-color,opacity] duration-150 hover:bg-[#E05252]/20 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <TrashIcon className="h-4 w-4" />
+                      Apagar todas as notas
+                    </button>
+                  ) : (
+                    <div className="vn-animate-fade-up rounded-xl bg-[#E05252]/12 p-4">
+                      <p className="text-[13px] leading-relaxed text-[var(--vn-text)]">
+                        Tem certeza? Isso apagará{' '}
+                        <strong className="font-semibold">
+                          {formatNoteCount(noteCount)}
+                        </strong>{' '}
+                        permanentemente deste navegador.
+                      </p>
+                      <div className="mt-3 flex items-center justify-end gap-2">
                         <button
                           type="button"
-                          onClick={() => {
-                            setPasteImportText('');
-                            setPasteImportOpen(false);
-                          }}
-                          className="min-h-[36px] cursor-pointer rounded-lg px-3 text-[13px] font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-card)] hover:text-[var(--vn-text)]"
+                          onClick={() => setConfirmingDeleteAll(false)}
+                          className="min-h-[36px] cursor-pointer rounded-lg px-3 text-[13px] font-medium text-[var(--vn-text)] transition-colors duration-150 hover:bg-[var(--vn-card)]"
                         >
                           Cancelar
                         </button>
                         <button
                           type="button"
-                          onClick={handleImportPasted}
-                          disabled={!pasteImportText.trim()}
-                          style={{
-                            backgroundColor: 'var(--vn-accent)',
-                            color: 'var(--vn-accent-ink)',
-                          }}
-                          className="min-h-[36px] cursor-pointer rounded-lg px-3.5 text-[13px] font-semibold transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                          onClick={handleConfirmDeleteAll}
+                          className="min-h-[36px] cursor-pointer rounded-lg bg-[#E05252] px-3.5 text-[13px] font-semibold text-white transition-colors duration-150 hover:bg-[#CC4444]"
                         >
-                          Importar tudo
+                          Confirmar exclusão
                         </button>
                       </div>
                     </div>
                   )}
-
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".md,.markdown,.json,text/markdown,application/json"
-                    onChange={handleFileChange}
-                    className="hidden"
-                    aria-hidden="true"
-                    tabIndex={-1}
-                  />
-                </div>
-
-                {feedback && (
-                  <p
-                    role="status"
-                    aria-live="polite"
-                    style={
-                      feedback.tone === 'success'
-                        ? {
-                            backgroundColor: 'var(--vn-accent-soft)',
-                            color: 'var(--vn-accent)',
-                          }
-                        : undefined
-                    }
-                    className={`rounded-xl px-3.5 py-2.5 text-[13px] font-medium ${
-                      feedback.tone === 'error'
-                        ? 'bg-[#E05252]/15 text-[#E05252]'
-                        : ''
-                    }`}
-                  >
-                    {feedback.text}
-                  </p>
-                )}
-              </section>
-
-              {/* Armazenamento e exclusão total */}
-              <section className="space-y-3 border-t border-[var(--vn-border-subtle)] pt-5">
-                <p className="text-[13px] text-[var(--vn-muted)] tabular-nums">
-                  Armazenamento: {formatNoteCount(noteCount)} ({storageSizeLabel})
-                </p>
-
-                {!confirmingDeleteAll ? (
-                  <button
-                    type="button"
-                    disabled={noteCount === 0}
-                    onClick={() => {
-                      setFeedback(null);
-                      setConfirmingDeleteAll(true);
-                    }}
-                    className="flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#E05252]/10 px-4 text-[13px] font-medium text-[#E05252] transition-[background-color,opacity] duration-150 hover:bg-[#E05252]/20 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <TrashIcon className="h-4 w-4" />
-                    Apagar todas as notas
-                  </button>
-                ) : (
-                  <div className="vn-animate-fade-up rounded-xl bg-[#E05252]/12 p-4">
-                    <p className="text-[13px] leading-relaxed text-[var(--vn-text)]">
-                      Tem certeza? Isso apagará{' '}
-                      <strong className="font-semibold">
-                        {formatNoteCount(noteCount)}
-                      </strong>{' '}
-                      permanentemente deste navegador.
-                    </p>
-                    <div className="mt-3 flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setConfirmingDeleteAll(false)}
-                        className="min-h-[36px] cursor-pointer rounded-lg px-3 text-[13px] font-medium text-[var(--vn-text)] transition-colors duration-150 hover:bg-[var(--vn-card)]"
-                      >
-                        Cancelar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleConfirmDeleteAll}
-                        className="min-h-[36px] cursor-pointer rounded-lg bg-[#E05252] px-3.5 text-[13px] font-semibold text-white transition-colors duration-150 hover:bg-[#CC4444]"
-                      >
-                        Confirmar exclusão
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </section>
-            </div>
-          )}
-        </div>
+                </section>
+              </div>
+            )}
+          </div>
         </div>
       </aside>
     </>

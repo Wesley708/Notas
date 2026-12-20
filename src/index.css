@@ -156,6 +156,101 @@
   animation: vn-tab-accent-in 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+/* Slider personalizado alinhado às variáveis de tema do VozNota */
+.vn-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 24px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.vn-range:focus {
+  outline: none;
+}
+
+.vn-range::-webkit-slider-runnable-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    var(--vn-accent) 0%,
+    var(--vn-accent) var(--vn-range-pct, 50%),
+    color-mix(in srgb, var(--vn-text) 14%, transparent) var(--vn-range-pct, 50%),
+    color-mix(in srgb, var(--vn-text) 14%, transparent) 100%
+  );
+}
+
+.vn-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  border-radius: 9999px;
+  background-color: #ffffff;
+  border: 2.5px solid var(--vn-accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vn-range:hover::-webkit-slider-thumb {
+  transform: scale(1.1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.36);
+}
+
+.vn-range:active::-webkit-slider-thumb {
+  transform: scale(1.16);
+}
+
+.vn-range:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 3px var(--vn-bg),
+    0 0 0 5px var(--vn-accent);
+}
+
+.vn-range::-moz-range-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: color-mix(in srgb, var(--vn-text) 14%, transparent);
+}
+
+.vn-range::-moz-range-progress {
+  height: 6px;
+  border-radius: 9999px;
+  background-color: var(--vn-accent);
+}
+
+.vn-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background-color: #ffffff;
+  border: 2.5px solid var(--vn-accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vn-range:hover::-moz-range-thumb {
+  transform: scale(1.1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.36);
+}
+
+.vn-range:active::-moz-range-thumb {
+  transform: scale(1.16);
+}
+
+.vn-range:focus-visible::-moz-range-thumb {
+  box-shadow:
+    0 0 0 3px var(--vn-bg),
+    0 0 0 5px var(--vn-accent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vn-animate-fade-up,
   .vn-animate-modal-in,
@@ -163,5 +258,10 @@
   .vn-tab-exit,
   .vn-tab-accent-in {
     animation: none;
+  }
+
+  .vn-range::-webkit-slider-thumb,
+  .vn-range::-moz-range-thumb {
+    transition: none;
   }
 }
