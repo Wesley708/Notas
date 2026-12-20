@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { MaximizeIcon } from './Icons';
+import { MaximizeIcon, MinimizeIcon } from './Icons';
 
 interface FullscreenButtonProps {
   heightPx: number;
@@ -9,24 +9,26 @@ interface FullscreenButtonProps {
 interface WebkitDocument extends Document {
   webkitFullscreenElement?: Element | null;
   webkitFullscreenEnabled?: boolean;
+  webkitExitFullscreen?: () => Promise<void> | void;
 }
 
 interface WebkitElement extends HTMLElement {
   webkitRequestFullscreen?: () => Promise<void> | void;
 }
 
-function isTrueFullscreen(): boolean {
-  if (typeof document === 'undefined' || typeof window === 'undefined') {
+function isDomFullscreen(): boolean {
+  if (typeof document === 'undefined') {
     return false;
   }
   const doc = document as WebkitDocument;
-  if (doc.fullscreenElement || doc.webkitFullscreenElement) {
-    return true;
+  return Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+}
+
+function isStandaloneFullscreen(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
   }
-  if (window.matchMedia?.('(display-mode: fullscreen)').matches) {
-    return true;
-  }
-  return false;
+  return Boolean(window.matchMedia?.('(display-mode: fullscreen)').matches);
 }
 
 function isIOSPhone(): boolean {
@@ -56,15 +58,18 @@ export function FullscreenButton({
   heightPx,
   onUnavailable,
 }: FullscreenButtonProps) {
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(isTrueFullscreen);
+  const [domFullscreen, setDomFullscreen] = useState<boolean>(isDomFullscreen);
+  const [standaloneFs, setStandaloneFs] = useState<boolean>(isStandaloneFullscreen);
   const [canRequest, setCanRequest] = useState<boolean>(getCanRequestFullscreen);
 
   useEffect(() => {
-    setIsFullscreen(isTrueFullscreen());
+    setDomFullscreen(isDomFullscreen());
+    setStandaloneFs(isStandaloneFullscreen());
     setCanRequest(getCanRequestFullscreen());
 
     const handleChange = () => {
-      setIsFullscreen(isTrueFullscreen());
+      setDomFullscreen(isDomFullscreen());
+      setStandaloneFs(isStandaloneFullscreen());
     };
 
     document.addEventListener('fullscreenchange', handleChange);
@@ -80,11 +85,45 @@ export function FullscreenButton({
     };
   }, []);
 
-  if (isFullscreen || !canRequest) {
+  if ((!canRequest && !domFullscreen) || (standaloneFs && !domFullscreen)) {
     return null;
   }
 
-  const handleEnterFullscreen = () => {
+  const handleToggleFullscreen = () => {
+    const doc = document as WebkitDocument;
+
+    if (domFullscreen) {
+      const notifyExitFailed = () => {
+        onUnavailable?.(
+          'Não foi possível sair da tela cheia agora. Pressione Esc no teclado.',
+        );
+      };
+
+      if (doc.exitFullscreen) {
+        try {
+          const promise = doc.exitFullscreen();
+          if (promise && typeof promise.catch === 'function') {
+            promise.catch(notifyExitFailed);
+          }
+        } catch {
+          notifyExitFailed();
+        }
+        return;
+      }
+
+      if (doc.webkitExitFullscreen) {
+        try {
+          const result = doc.webkitExitFullscreen();
+          if (result && typeof result.catch === 'function') {
+            result.catch(notifyExitFailed);
+          }
+        } catch {
+          notifyExitFailed();
+        }
+      }
+      return;
+    }
+
     const el = document.documentElement as WebkitElement;
     const notifyBlocked = () => {
       onUnavailable?.(
@@ -126,14 +165,21 @@ export function FullscreenButton({
   return (
     <button
       type="button"
-      onClick={handleEnterFullscreen}
-      aria-label="Entrar em tela cheia"
-      title="Tela cheia"
+      onClick={handleToggleFullscreen}
+      aria-pressed={domFullscreen}
+      aria-label={domFullscreen ? 'Voltar ao normal' : 'Entrar em tela cheia'}
+      title={domFullscreen ? 'Voltar ao normal' : 'Tela cheia'}
       style={{ height: `${heightPx}px` }}
       className="inline-flex min-w-[38px] shrink-0 cursor-pointer touch-manipulation items-center justify-center gap-1.5 rounded-lg bg-transparent px-2.5 text-[13px] font-medium text-[var(--vn-muted)] transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] sm:px-3 whitespace-nowrap"
     >
-      <MaximizeIcon className="h-4 w-4 shrink-0" />
-      <span className="hidden sm:inline">Tela cheia</span>
+      {domFullscreen ? (
+        <MinimizeIcon className="h-4 w-4 shrink-0" />
+      ) : (
+        <MaximizeIcon className="h-4 w-4 shrink-0" />
+      )}
+      <span className="hidden sm:inline">
+        {domFullscreen ? 'Voltar ao normal' : 'Tela cheia'}
+      </span>
     </button>
   );
 }

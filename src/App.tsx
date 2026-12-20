@@ -407,7 +407,6 @@ export default function App() {
       showNotice('As notas selecionadas contêm apenas fotos.');
       return;
     }
-    const hasMultiLineItem = pieces.some((piece) => piece.includes('\n'));
     const combined =
       pieces.length === 1
         ? pieces[0]
@@ -424,7 +423,7 @@ export default function App() {
                 .map((line) => (line ? `${indent}${line}` : ''))
                 .join('\n')}`;
             })
-            .join(hasMultiLineItem ? '\n\n' : '\n');
+            .join('\n\n');
     const ok = await copyCombinedText(combined);
     if (!ok) {
       showNotice('Não foi possível copiar as notas automaticamente.');
