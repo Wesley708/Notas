@@ -68,6 +68,12 @@ export default function App() {
   const imageFileInputRef = useRef<HTMLInputElement>(null);
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const mainScrollRef = useRef<HTMLElement>(null);
+  const prevScrollMetaRef = useRef<{
+    tabId: ActiveTabId;
+    count: number;
+    mounted: boolean;
+  }>({ tabId: 'principal', count: 0, mounted: false });
   const forceDraftPickerRef = useRef(false);
   const dragDepthRef = useRef(0);
   const draggedNoteIdRef = useRef<string | null>(null);
@@ -287,6 +293,33 @@ export default function App() {
 
     return sortNotes(filtered);
   }, [folderScopedNotes, searchQuery, activeTag]);
+
+  // Mantém a rolagem no fim da lista (nota mais nova embaixo) ao abrir,
+  // trocar de guia ou adicionar uma nova nota.
+  useEffect(() => {
+    const el = mainScrollRef.current;
+    const prev = prevScrollMetaRef.current;
+    const tabChanged = prev.tabId !== activeTabId;
+    const addedNote = prev.mounted && !tabChanged && visibleNotes.length > prev.count;
+
+    if (el && (!prev.mounted || tabChanged || addedNote)) {
+      const behavior: ScrollBehavior = addedNote ? 'smooth' : 'auto';
+      window.requestAnimationFrame(() => {
+        if (mainScrollRef.current) {
+          mainScrollRef.current.scrollTo({
+            top: mainScrollRef.current.scrollHeight,
+            behavior,
+          });
+        }
+      });
+    }
+
+    prevScrollMetaRef.current = {
+      tabId: activeTabId,
+      count: visibleNotes.length,
+      mounted: true,
+    };
+  }, [activeTabId, visibleNotes.length]);
 
   const storageSizeLabel = useMemo(() => getStorageSizeLabel(store), [store]);
 
@@ -1674,7 +1707,10 @@ export default function App() {
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         {/* Área central rolável com as notas + avisos flutuando logo acima da barra fixa inferior */}
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          <main className="vn-scroll flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+          <main
+            ref={mainScrollRef}
+            className="vn-scroll flex-1 overflow-y-auto px-4 py-6 sm:px-6"
+          >
             <div className="mx-auto flex w-full max-w-[880px] flex-col gap-5 pb-6">
               {availableTags.length > 0 && (
                 <div
@@ -1817,45 +1853,43 @@ export default function App() {
           )}
         </div>
 
-        {/* Barra fixa inferior de criação e gravação */}
+        {/* Barra fixa inferior de criação e gravação em largura total */}
         <footer
           data-print-ignore="true"
           style={{ backgroundColor: 'var(--vn-tabbar-bg)' }}
-          className="shrink-0 border-t border-[var(--vn-border-subtle)] px-4 py-3 sm:px-6"
+          className="w-full shrink-0 border-t border-[var(--vn-border-subtle)]"
         >
-          <div className="mx-auto w-full max-w-[880px]">
-            <QuickCaptureDock
-              appearance={store.settings.appearance}
-              draftText={draftText}
-              draftImages={draftImages}
-              isVoiceSessionActive={dictatingNoteId === null && isVoiceSessionActive}
-              isRecording={dictatingNoteId === null && speech.isRecording}
-              isPaused={dictatingNoteId === null && speech.isPaused}
-              isSpeechSupported={speech.isSupported}
-              isEditingVoiceDraft={dictatingNoteId === null && isEditingVoiceDraft}
-              hasPendingVoiceDraft={dictatingNoteId === null && hasPendingVoiceDraft}
-              elapsedSec={elapsedSec}
-              levels={audioVisualizer.levels}
-              finalText={dictatingNoteId === null ? speech.finalText : ''}
-              interimText={dictatingNoteId === null ? speech.interimText : ''}
-              composerInputRef={composerInputRef}
-              onChangeDraftText={handleChangeDraftText}
-              onComposerKeyDown={handleComposerKeyDown}
-              onComposerPaste={handleComposerPaste}
-              onSaveTextNote={() => handleSaveTextNote(draftText)}
-              onMicPointerDown={handleMicPointerDown}
-              onMicClick={handleMicClick}
-              onTogglePause={handleTogglePause}
-              onRequestEditVoiceDraft={handleRequestEditVoiceDraft}
-              onFinishEditVoiceDraft={handleFinishEditVoiceDraft}
-              onDiscardVoiceNote={handleDiscardVoiceNote}
-              onSaveVoiceNote={handleSaveVoiceNote}
-              onOpenImagePicker={openImagePicker}
-              onPasteFromButton={() => void handlePasteFromButton()}
-              onRemoveDraftImage={handleRemoveDraftImage}
-              onPreviewImage={setLightboxImage}
-            />
-          </div>
+          <QuickCaptureDock
+            appearance={store.settings.appearance}
+            draftText={draftText}
+            draftImages={draftImages}
+            isVoiceSessionActive={dictatingNoteId === null && isVoiceSessionActive}
+            isRecording={dictatingNoteId === null && speech.isRecording}
+            isPaused={dictatingNoteId === null && speech.isPaused}
+            isSpeechSupported={speech.isSupported}
+            isEditingVoiceDraft={dictatingNoteId === null && isEditingVoiceDraft}
+            hasPendingVoiceDraft={dictatingNoteId === null && hasPendingVoiceDraft}
+            elapsedSec={elapsedSec}
+            levels={audioVisualizer.levels}
+            finalText={dictatingNoteId === null ? speech.finalText : ''}
+            interimText={dictatingNoteId === null ? speech.interimText : ''}
+            composerInputRef={composerInputRef}
+            onChangeDraftText={handleChangeDraftText}
+            onComposerKeyDown={handleComposerKeyDown}
+            onComposerPaste={handleComposerPaste}
+            onSaveTextNote={() => handleSaveTextNote(draftText)}
+            onMicPointerDown={handleMicPointerDown}
+            onMicClick={handleMicClick}
+            onTogglePause={handleTogglePause}
+            onRequestEditVoiceDraft={handleRequestEditVoiceDraft}
+            onFinishEditVoiceDraft={handleFinishEditVoiceDraft}
+            onDiscardVoiceNote={handleDiscardVoiceNote}
+            onSaveVoiceNote={handleSaveVoiceNote}
+            onOpenImagePicker={openImagePicker}
+            onPasteFromButton={() => void handlePasteFromButton()}
+            onRemoveDraftImage={handleRemoveDraftImage}
+            onPreviewImage={setLightboxImage}
+          />
         </footer>
       </div>
 

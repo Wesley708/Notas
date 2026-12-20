@@ -323,10 +323,10 @@ export function sortNotes(notes: Note[]): Note[] {
         return (a.order as number) - (b.order as number);
       }
     } else if (aHasOrder !== bHasOrder) {
-      // Notas recém-criadas (sem ordem manual) continuam aparecendo no topo
-      return aHasOrder ? 1 : -1;
+      // Notas recém-criadas (sem ordem manual) ficam no final (mais novas embaixo)
+      return aHasOrder ? -1 : 1;
     }
-    return b.createdAt - a.createdAt;
+    return a.createdAt - b.createdAt;
   });
 }
 

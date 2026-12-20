@@ -149,6 +149,13 @@ export function QuickCaptureDock({
     );
   };
 
+  const keyBaseClass =
+    'inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl border px-3.5 text-[13px] font-semibold whitespace-nowrap transition-[transform,background-color,border-color,color,box-shadow] duration-150 sm:h-12 sm:px-5 active:translate-y-[2px]';
+
+  const neutralKeyClass = `${keyBaseClass} border-[var(--vn-border)] bg-[var(--vn-card)] text-[var(--vn-text)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_3px_0_rgba(0,0,0,0.38)] hover:bg-[var(--vn-card-hover)] hover:border-[var(--vn-muted)]/60 active:shadow-[inset_0_1px_2px_rgba(0,0,0,0.25),0_1px_0_rgba(0,0,0,0.35)]`;
+
+  const dangerKeyClass = `${keyBaseClass} border-[var(--vn-border)] bg-[var(--vn-card)] text-[var(--vn-text)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_3px_0_rgba(0,0,0,0.38)] hover:border-[#E05252]/70 hover:bg-[#3B1E20] hover:text-[#FF9E9E] active:shadow-[inset_0_1px_2px_rgba(0,0,0,0.25),0_1px_0_rgba(0,0,0,0.35)]`;
+
   if (showVoiceMode) {
     const statusLabel = isEditingVoiceDraft
       ? 'Editando'
@@ -158,32 +165,25 @@ export function QuickCaptureDock({
           ? 'Pausado'
           : 'Rascunho';
 
-    const innerRadius = Math.max(8, appearance.composerRadius - 4);
-
     return (
       <section
         aria-label="Gravação e transcrição de voz"
         aria-live={isRecording ? 'polite' : 'off'}
         style={{
-          borderRadius: `${appearance.composerRadius}px`,
-          backgroundColor: 'var(--vn-input-bg)',
-          borderColor: isRecording
-            ? 'rgba(224, 82, 82, 0.55)'
-            : 'var(--vn-border)',
+          background:
+            'linear-gradient(180deg, color-mix(in srgb, var(--vn-card) 85%, var(--vn-tabbar-bg)) 0%, var(--vn-tabbar-bg) 100%)',
+          boxShadow: isRecording ? 'inset 0 2px 0 #E05252' : undefined,
         }}
-        className="vn-animate-fade-up border px-3.5 pt-3 pb-3 transition-colors duration-150"
+        className="vn-animate-fade-up w-full transition-colors duration-150"
       >
-        {/* Visor de transcrição ao vivo / edição */}
-        <div
-          style={{ borderRadius: `${innerRadius}px` }}
-          className="border border-[var(--vn-border)] bg-[var(--vn-card)] px-3.5 py-2.5"
-        >
+        {/* Visor de transcrição ao vivo / edição em largura total */}
+        <div className="w-full px-4 pt-3.5 pb-2.5 sm:px-6">
           {renderThumbnailStrip()}
 
           {isEditingVoiceDraft ? (
             <>
               <div className="mb-1.5 flex items-center justify-between gap-2">
-                <span className="text-xs text-[var(--vn-muted)]">
+                <span className="text-xs font-medium text-[var(--vn-muted)]">
                   Edite o texto antes de salvar
                 </span>
                 <button
@@ -218,7 +218,7 @@ export function QuickCaptureDock({
               role="button"
               tabIndex={0}
               aria-label="Clique para pausar e editar o texto transcrito"
-              className="vn-scroll max-h-28 min-h-[28px] cursor-text overflow-y-auto rounded-md text-sm leading-relaxed transition-colors duration-150 hover:bg-[var(--vn-surface-alt)]"
+              className="vn-scroll max-h-28 min-h-[30px] w-full cursor-text overflow-y-auto rounded-md text-sm leading-relaxed transition-colors duration-150 hover:bg-[var(--vn-surface-alt)]"
             >
               {hasVoiceText ? (
                 <p className="break-words">
@@ -233,7 +233,7 @@ export function QuickCaptureDock({
                   )}
                 </p>
               ) : (
-                <p className="text-sm italic text-[var(--vn-muted)] opacity-80">
+                <p className="text-sm italic text-[var(--vn-muted)] opacity-85">
                   {!isSpeechSupported
                     ? 'Reconhecimento de voz requer Chrome, Brave ou Edge.'
                     : isPaused
@@ -245,10 +245,10 @@ export function QuickCaptureDock({
           )}
         </div>
 
-        {/* Faixa de medidor e cronômetro do gravador */}
-        <div className="mt-2.5 flex items-center gap-3 px-1">
+        {/* Visor digital de cronômetro + medidor de ondas em largura total */}
+        <div className="flex w-full items-center gap-3.5 border-t border-[var(--vn-border-subtle)] bg-[var(--vn-bg)]/55 px-4 py-2 sm:px-6">
           <div
-            className="flex shrink-0 items-center gap-2"
+            className="flex shrink-0 items-center gap-2.5 rounded-lg border border-[var(--vn-border)] bg-[var(--vn-bg)] px-3 py-1.5 shadow-[inset_0_2px_4px_rgba(0,0,0,0.45)]"
             role="timer"
             aria-live="off"
             aria-label={`Tempo gravado ${formatTimer(elapsedSec)}`}
@@ -257,14 +257,14 @@ export function QuickCaptureDock({
               aria-hidden="true"
               className={`h-2.5 w-2.5 shrink-0 rounded-full ${
                 isRecording
-                  ? 'bg-[#E05252] animate-pulse'
-                  : 'bg-[var(--vn-muted)] opacity-60'
+                  ? 'bg-[#F25F5C] shadow-[0_0_8px_#F25F5C] animate-pulse'
+                  : 'bg-[var(--vn-muted)] opacity-55'
               }`}
             />
-            <span className="text-xs font-medium text-[var(--vn-muted)] whitespace-nowrap">
+            <span className="text-xs font-semibold text-[var(--vn-muted)] whitespace-nowrap">
               {statusLabel}
             </span>
-            <span className="font-mono text-sm font-semibold text-[var(--vn-text)] tabular-nums">
+            <span className="font-mono text-base font-bold tracking-wider text-[var(--vn-text)] tabular-nums">
               {formatTimer(elapsedSec)}
             </span>
           </div>
@@ -274,22 +274,22 @@ export function QuickCaptureDock({
               <AudioWaveform
                 levels={levels}
                 isPaused={isPaused}
-                activeColor="#E05252"
+                activeColor="#F25F5C"
               />
             </div>
           )}
         </div>
 
-        {/* Controles agrupados em torno do botão central do gravador */}
-        <div className="mt-2.5 flex items-center justify-center gap-2 border-t border-[var(--vn-border-subtle)] pt-3 sm:gap-2.5">
+        {/* Console tátil de transporte do gravador */}
+        <div className="flex w-full items-center justify-center gap-2.5 border-t border-[var(--vn-border-subtle)] px-4 pt-3 pb-3.5 sm:gap-4 sm:px-6">
           <button
             type="button"
             onClick={onDiscardVoiceNote}
             aria-label="Descartar gravação"
             title="Descartar gravação (Esc)"
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-3 text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:border-[#E05252]/60 hover:bg-[#3A1E20] hover:text-[#F48A8A] whitespace-nowrap shrink-0"
+            className={dangerKeyClass}
           >
-            <TrashIcon className="h-4 w-4" />
+            <TrashIcon className="h-[18px] w-[18px]" />
             <span className="hidden sm:inline">Descartar</span>
           </button>
 
@@ -298,9 +298,9 @@ export function QuickCaptureDock({
             onClick={() => onOpenImagePicker(true)}
             aria-label="Anexar foto"
             title="Anexar foto"
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-3 text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] whitespace-nowrap shrink-0"
+            className={neutralKeyClass}
           >
-            <ImageIcon className="h-4 w-4" />
+            <ImageIcon className="h-[18px] w-[18px]" />
             <span className="hidden sm:inline">Foto</span>
           </button>
 
@@ -310,23 +310,19 @@ export function QuickCaptureDock({
               onClick={onTogglePause}
               aria-label={isPaused ? 'Retomar gravação' : 'Pausar gravação'}
               title={isPaused ? 'Retomar gravação' : 'Pausar gravação'}
-              className={`group flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full border-2 p-[4px] transition-transform duration-150 active:scale-95 ${
-                isRecording
-                  ? 'border-[#E05252]/60 hover:border-[#E05252]'
-                  : 'border-[#E05252]/40 hover:border-[#E05252]/80'
-              }`}
+              className="group flex h-14 w-14 shrink-0 cursor-pointer items-center justify-center rounded-full border-2 border-[#E05252]/65 bg-[var(--vn-bg)] p-[5px] shadow-[inset_0_2px_6px_rgba(0,0,0,0.55),0_2px_12px_rgba(224,82,82,0.22)] transition-transform duration-150 hover:border-[#F25F5C] sm:h-16 sm:w-16"
             >
               <span
-                className={`flex h-full w-full items-center justify-center rounded-full transition-colors duration-150 ${
+                className={`flex h-full w-full items-center justify-center rounded-full transition-[transform,box-shadow,background-color] duration-150 group-active:translate-y-[2px] ${
                   isRecording
-                    ? 'bg-[#E05252] text-white group-hover:bg-[#E85C5C]'
-                    : 'bg-[var(--vn-card)] text-[#E05252] group-hover:bg-[#E05252]/15'
+                    ? 'bg-gradient-to-b from-[#F25F5C] to-[#C82828] text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.35),0_3px_0_#7F1D1D,0_6px_16px_rgba(224,82,82,0.38)] group-hover:from-[#FA6B68] group-hover:to-[#D42F2F] group-active:shadow-[inset_0_1px_2px_rgba(0,0,0,0.3),0_1px_0_#7F1D1D]'
+                    : 'bg-[var(--vn-card)] text-[#F25F5C] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_3px_0_rgba(0,0,0,0.45)] group-hover:bg-[#E05252]/15 group-active:shadow-[inset_0_1px_2px_rgba(0,0,0,0.35),0_1px_0_rgba(0,0,0,0.4)]'
                 }`}
               >
                 {isPaused ? (
-                  <PlayIcon className="h-5 w-5 translate-x-[1px]" />
+                  <PlayIcon className="h-6 w-6 translate-x-[1px]" />
                 ) : (
-                  <PauseIcon className="h-5 w-5" />
+                  <PauseIcon className="h-6 w-6" />
                 )}
               </span>
             </button>
@@ -338,13 +334,24 @@ export function QuickCaptureDock({
             disabled={!canSaveVoice}
             aria-label="Salvar nota de voz"
             title="Salvar nota (Ctrl+Enter)"
-            style={{
-              backgroundColor: 'var(--vn-accent)',
-              color: 'var(--vn-accent-ink)',
-            }}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap shrink-0"
+            style={
+              canSaveVoice
+                ? {
+                    backgroundColor: 'var(--vn-accent)',
+                    color: 'var(--vn-accent-ink)',
+                    borderColor: 'color-mix(in srgb, var(--vn-accent) 70%, #ffffff)',
+                    boxShadow:
+                      'inset 0 1px 0 rgba(255,255,255,0.28), 0 3px 0 color-mix(in srgb, var(--vn-accent) 52%, #000000), 0 6px 14px color-mix(in srgb, var(--vn-accent) 28%, transparent)',
+                  }
+                : undefined
+            }
+            className={
+              canSaveVoice
+                ? `${keyBaseClass} hover:brightness-105 active:shadow-[inset_0_1px_2px_rgba(0,0,0,0.25),0_1px_0_rgba(0,0,0,0.35)]`
+                : `${keyBaseClass} cursor-not-allowed border-[var(--vn-border)] bg-[var(--vn-card)]/60 text-[var(--vn-muted)] opacity-55 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]`
+            }
           >
-            <CheckIcon className="h-4 w-4 stroke-[2.25]" />
+            <CheckIcon className="h-[18px] w-[18px] stroke-[2.5]" />
             <span>Salvar</span>
           </button>
         </div>
@@ -356,42 +363,44 @@ export function QuickCaptureDock({
     <section
       aria-label="Criar nova nota"
       style={{
-        borderRadius: `${appearance.composerRadius}px`,
-        backgroundColor: 'var(--vn-input-bg)',
+        background:
+          'linear-gradient(180deg, color-mix(in srgb, var(--vn-card) 75%, var(--vn-tabbar-bg)) 0%, var(--vn-tabbar-bg) 100%)',
       }}
-      className="border border-[var(--vn-border)] px-3.5 pt-3 pb-3 transition-colors duration-150 focus-within:border-[var(--vn-accent)]"
+      className="w-full"
     >
-      {renderThumbnailStrip()}
+      <div className="w-full px-4 pt-3.5 pb-2.5 sm:px-6">
+        {renderThumbnailStrip()}
 
-      <label htmlFor="voznota-composer-input" className="sr-only">
-        Escrever nova nota ou colar foto
-      </label>
-      <textarea
-        ref={composerInputRef}
-        id="voznota-composer-input"
-        rows={1}
-        value={draftText}
-        onChange={(event) => onChangeDraftText(event.target.value)}
-        onKeyDown={onComposerKeyDown}
-        onPaste={onComposerPaste}
-        placeholder="Escreva uma nota rápida, cole foto (Ctrl+V) ou use #tag..."
-        style={{
-          minHeight: `${Math.max(38, appearance.composerMinHeight - 10)}px`,
-          fontSize: `${appearance.composerFontSize}px`,
-        }}
-        className="vn-scroll max-h-40 w-full resize-none bg-transparent leading-relaxed text-[var(--vn-text)] placeholder:text-[var(--vn-muted)] placeholder:opacity-70 focus:outline-none"
-      />
+        <label htmlFor="voznota-composer-input" className="sr-only">
+          Escrever nova nota ou colar foto
+        </label>
+        <textarea
+          ref={composerInputRef}
+          id="voznota-composer-input"
+          rows={1}
+          value={draftText}
+          onChange={(event) => onChangeDraftText(event.target.value)}
+          onKeyDown={onComposerKeyDown}
+          onPaste={onComposerPaste}
+          placeholder="Escreva uma nota rápida, cole foto (Ctrl+V) ou use #tag..."
+          style={{
+            minHeight: `${Math.max(38, appearance.composerMinHeight - 10)}px`,
+            fontSize: `${appearance.composerFontSize}px`,
+          }}
+          className="vn-scroll max-h-40 w-full resize-none bg-transparent leading-relaxed text-[var(--vn-text)] placeholder:text-[var(--vn-muted)] placeholder:opacity-75 focus:outline-none"
+        />
+      </div>
 
-      {/* Mesa compacta do gravador: opções próximas ao botão circular de gravar */}
-      <div className="mt-2.5 flex items-center justify-center gap-2 border-t border-[var(--vn-border-subtle)] pt-3 sm:gap-2.5">
+      {/* Console tátil do gravador: botões encorpados em volta do disparador central */}
+      <div className="flex w-full items-center justify-center gap-2.5 border-t border-[var(--vn-border-subtle)] px-4 pt-3 pb-3.5 sm:gap-4 sm:px-6">
         <button
           type="button"
           onClick={() => onOpenImagePicker(hasTextDraft)}
           aria-label="Adicionar foto do dispositivo"
           title="Adicionar foto"
-          className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-3 text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] whitespace-nowrap shrink-0"
+          className={neutralKeyClass}
         >
-          <ImageIcon className="h-4 w-4" />
+          <ImageIcon className="h-[18px] w-[18px]" />
           <span>Foto</span>
         </button>
 
@@ -400,9 +409,9 @@ export function QuickCaptureDock({
           onClick={onPasteFromButton}
           aria-label="Colar texto ou foto da área de transferência"
           title="Colar (Ctrl+V)"
-          className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-3 text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] whitespace-nowrap shrink-0"
+          className={neutralKeyClass}
         >
-          <ClipboardIcon className="h-4 w-4" />
+          <ClipboardIcon className="h-[18px] w-[18px]" />
           <span>Colar</span>
         </button>
 
@@ -416,10 +425,10 @@ export function QuickCaptureDock({
               ? 'Reconhecimento de voz requer Chrome, Brave ou Edge'
               : 'Gravar voz (Alt+R) — clique ou segure e solte'
           }
-          className="group flex h-[52px] w-[52px] shrink-0 touch-none select-none items-center justify-center rounded-full border-2 border-[#E05252]/45 bg-transparent p-[4px] transition-transform duration-150 hover:border-[#E05252]/80 active:scale-95"
+          className="group flex h-14 w-14 shrink-0 cursor-pointer touch-none select-none items-center justify-center rounded-full border-2 border-[#E05252]/65 bg-[var(--vn-bg)] p-[5px] shadow-[inset_0_2px_6px_rgba(0,0,0,0.55),0_2px_12px_rgba(224,82,82,0.22)] transition-transform duration-150 hover:border-[#F25F5C] sm:h-16 sm:w-16"
         >
-          <span className="flex h-full w-full items-center justify-center rounded-full bg-[#E05252] text-white transition-colors duration-150 group-hover:bg-[#E85C5C]">
-            <MicIcon className="h-5 w-5" />
+          <span className="flex h-full w-full items-center justify-center rounded-full bg-gradient-to-b from-[#F25F5C] to-[#C82828] text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.35),0_3px_0_#7F1D1D,0_6px_16px_rgba(224,82,82,0.4)] transition-[transform,box-shadow,background-color] duration-150 group-hover:from-[#FA6B68] group-hover:to-[#D42F2F] group-active:translate-y-[2px] group-active:shadow-[inset_0_1px_2px_rgba(0,0,0,0.3),0_1px_0_#7F1D1D]">
+            <MicIcon className="h-6 w-6 stroke-[2.1]" />
           </span>
         </button>
 
@@ -434,16 +443,20 @@ export function QuickCaptureDock({
               ? {
                   backgroundColor: 'var(--vn-accent)',
                   color: 'var(--vn-accent-ink)',
+                  borderColor:
+                    'color-mix(in srgb, var(--vn-accent) 70%, #ffffff)',
+                  boxShadow:
+                    'inset 0 1px 0 rgba(255,255,255,0.28), 0 3px 0 color-mix(in srgb, var(--vn-accent) 52%, #000000), 0 6px 14px color-mix(in srgb, var(--vn-accent) 28%, transparent)',
                 }
               : undefined
           }
-          className={`inline-flex h-10 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 ${
+          className={
             hasTextDraft
-              ? 'hover:opacity-90'
-              : 'cursor-not-allowed border border-[var(--vn-border)] bg-[var(--vn-card)] text-[var(--vn-muted)] opacity-55'
-          }`}
+              ? `${keyBaseClass} hover:brightness-105 active:shadow-[inset_0_1px_2px_rgba(0,0,0,0.25),0_1px_0_rgba(0,0,0,0.35)]`
+              : `${keyBaseClass} cursor-not-allowed border-[var(--vn-border)] bg-[var(--vn-card)]/60 text-[var(--vn-muted)] opacity-55 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]`
+          }
         >
-          <CheckIcon className="h-4 w-4 stroke-[2.25]" />
+          <CheckIcon className="h-[18px] w-[18px] stroke-[2.5]" />
           <span>Salvar</span>
         </button>
       </div>
