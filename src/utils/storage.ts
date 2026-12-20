@@ -1,4 +1,5 @@
 import {
+  DEFAULT_APPEARANCE,
   DEFAULT_SETTINGS,
   DEFAULT_STORAGE,
   Note,
@@ -8,6 +9,7 @@ import {
   VozNotaSettings,
   VozNotaStorage,
 } from '../types/note';
+import { sanitizeAppearance } from './appearance';
 
 const VALID_LANGUAGES = new Set<SpeechLanguage>(['pt-BR', 'en-US', 'es-ES']);
 
@@ -53,7 +55,10 @@ function isValidNote(value: unknown): value is Note {
 
 function sanitizeSettings(raw: unknown): VozNotaSettings {
   if (!raw || typeof raw !== 'object') {
-    return { ...DEFAULT_SETTINGS };
+    return {
+      ...DEFAULT_SETTINGS,
+      appearance: { ...DEFAULT_APPEARANCE },
+    };
   }
   const candidate = raw as Record<string, unknown>;
   const language: SpeechLanguage =
@@ -67,7 +72,11 @@ function sanitizeSettings(raw: unknown): VozNotaSettings {
       ? candidate.soundFeedback
       : DEFAULT_SETTINGS.soundFeedback;
 
-  return { language, soundFeedback };
+  return {
+    language,
+    soundFeedback,
+    appearance: sanitizeAppearance(candidate.appearance),
+  };
 }
 
 function normalizeLoadedNote(note: Note): Note {
@@ -89,7 +98,10 @@ export function loadStorage(): VozNotaStorage {
       return {
         version: 1,
         notes: [],
-        settings: { ...DEFAULT_SETTINGS },
+        settings: {
+          ...DEFAULT_SETTINGS,
+          appearance: { ...DEFAULT_APPEARANCE },
+        },
       };
     }
 
@@ -100,12 +112,21 @@ export function loadStorage(): VozNotaStorage {
       return {
         version: 1,
         notes: parsed.filter(isValidNote).map(normalizeLoadedNote),
-        settings: { ...DEFAULT_SETTINGS },
+        settings: {
+          ...DEFAULT_SETTINGS,
+          appearance: { ...DEFAULT_APPEARANCE },
+        },
       };
     }
 
     if (!parsed || typeof parsed !== 'object') {
-      return { ...DEFAULT_STORAGE, settings: { ...DEFAULT_SETTINGS } };
+      return {
+        ...DEFAULT_STORAGE,
+        settings: {
+          ...DEFAULT_SETTINGS,
+          appearance: { ...DEFAULT_APPEARANCE },
+        },
+      };
     }
 
     const record = parsed as Record<string, unknown>;
@@ -122,7 +143,10 @@ export function loadStorage(): VozNotaStorage {
     return {
       version: 1,
       notes: [],
-      settings: { ...DEFAULT_SETTINGS },
+      settings: {
+        ...DEFAULT_SETTINGS,
+        appearance: { ...DEFAULT_APPEARANCE },
+      },
     };
   }
 }

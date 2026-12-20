@@ -21,12 +21,15 @@ import { UndoDeleteToast } from './components/UndoDeleteToast';
 import { useAudioVisualizer } from './hooks/useAudioVisualizer';
 import { useSpeechRecognition } from './hooks/useSpeechRecognition';
 import {
+  AppearanceSettings,
+  DEFAULT_APPEARANCE,
   Note,
   NoteFilter,
   NoteImage,
   SpeechLanguage,
   VozNotaStorage,
 } from './types/note';
+import { getFontFamilyStack } from './utils/appearance';
 import {
   dataUrlOrRemoteToBlob,
   extractClipboardImages,
@@ -1336,9 +1339,38 @@ export default function App() {
     }));
   };
 
+  const handleChangeAppearance = useCallback(
+    (patch: Partial<AppearanceSettings>) => {
+      setStore((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          appearance: {
+            ...prev.settings.appearance,
+            ...patch,
+          },
+        },
+      }));
+    },
+    [],
+  );
+
+  const handleResetAppearance = useCallback(() => {
+    setStore((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        appearance: { ...DEFAULT_APPEARANCE },
+      },
+    }));
+  }, []);
+
   return (
     <div
       ref={appRootRef}
+      style={{
+        fontFamily: getFontFamilyStack(store.settings.appearance.fontFamily),
+      }}
       className="relative flex h-dvh w-full flex-col overflow-hidden bg-[#161A1D]"
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
@@ -1585,6 +1617,7 @@ export default function App() {
                   note={note}
                   searchQuery={searchQuery}
                   activeTag={activeTag}
+                  appearance={store.settings.appearance}
                   isDragged={draggedNoteId === note.id}
                   dropPosition={
                     dropTarget?.id === note.id ? dropTarget.position : null
@@ -1824,6 +1857,8 @@ export default function App() {
         onClose={() => setIsSettingsOpen(false)}
         onChangeLanguage={handleChangeLanguage}
         onToggleSoundFeedback={handleToggleSoundFeedback}
+        onChangeAppearance={handleChangeAppearance}
+        onResetAppearance={handleResetAppearance}
         onImportNotes={handleImportNotes}
         onDeleteAllNotes={handleDeleteAllNotes}
       />

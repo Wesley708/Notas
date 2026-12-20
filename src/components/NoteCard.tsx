@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Note, NoteImage } from '../types/note';
+import {
+  AppearanceSettings,
+  DEFAULT_APPEARANCE,
+  Note,
+  NoteImage,
+} from '../types/note';
+import { getFontFamilyStack } from '../utils/appearance';
 import { extractClipboardImages, processImageFile } from '../utils/images';
 import {
   extractTags,
@@ -23,6 +29,7 @@ interface NoteCardProps {
   note: Note;
   searchQuery: string;
   activeTag: string | null;
+  appearance?: AppearanceSettings;
   isDragged?: boolean;
   dropPosition?: 'before' | 'after' | null;
   onSaveEdit: (id: string, text: string, images?: NoteImage[]) => void;
@@ -91,6 +98,7 @@ export function NoteCard({
   note,
   searchQuery,
   activeTag,
+  appearance = DEFAULT_APPEARANCE,
   isDragged = false,
   dropPosition = null,
   onSaveEdit,
@@ -138,7 +146,17 @@ export function NoteCard({
 
   useEffect(() => {
     autoResizeTextarea();
-  }, [autoResizeTextarea, draftText, isFocused, searchQuery]);
+  }, [
+    appearance.cardWidthPercent,
+    appearance.fontFamily,
+    appearance.fontSize,
+    appearance.fontWeight,
+    appearance.lineHeight,
+    autoResizeTextarea,
+    draftText,
+    isFocused,
+    searchQuery,
+  ]);
 
   // Recalcula altura quando a largura da janela muda
   useEffect(() => {
@@ -389,13 +407,37 @@ export function NoteCard({
     onDropOnNote?.(note.id, computeDropPosition(event));
   };
 
+  const timestampLabel = formatNoteDate(note.createdAt);
+  const isTopLeftTimestamp = appearance.timestampPosition === 'top-left';
+  const isTopRightTimestamp = appearance.timestampPosition === 'top-right';
+  const isBottomLeftTimestamp = appearance.timestampPosition === 'bottom-left';
+  const isBottomRightTimestamp = appearance.timestampPosition === 'bottom-right';
+  const showTopBadges = note.durationSec !== null || hasNoteImages;
+  const showTopMetadataRow = isTopLeftTimestamp || showTopBadges;
+
+  const textStyle: React.CSSProperties = {
+    fontFamily: getFontFamilyStack(appearance.fontFamily),
+    fontSize: `${appearance.fontSize}px`,
+    lineHeight: appearance.lineHeight,
+    fontWeight: appearance.fontWeight,
+  };
+
   return (
     <article
       ref={cardRef}
       onDragOver={handleCardDragOver}
       onDragLeave={handleCardDragLeave}
       onDrop={handleCardDrop}
-      className={`group/card relative rounded-xl border px-3 py-3.5 transition-colors duration-150 sm:px-4 ${
+      style={{
+        width: `${appearance.cardWidthPercent}%`,
+        minHeight:
+          appearance.cardMinHeight > 0
+            ? `${appearance.cardMinHeight}px`
+            : undefined,
+        paddingTop: `${appearance.cardPaddingY}px`,
+        paddingBottom: `${appearance.cardPaddingY}px`,
+      }}
+      className={`group/card relative mx-auto flex flex-col justify-between rounded-xl border px-3 transition-colors duration-150 sm:px-4 ${
         isDragged
           ? 'border-dashed border-[#19B57A]/70 bg-[#1E2429]/60 opacity-50'
           : isFocused
@@ -438,6 +480,17 @@ export function NoteCard({
         </span>
       )}
 
+      {isTopRightTimestamp && (
+        <div
+          style={{ fontSize: `${appearance.timestampSize}px` }}
+          className={`mb-1 flex items-center justify-end text-[#8B96A1] tabular-nums ${
+            note.pinned ? 'pr-6' : ''
+          }`}
+        >
+          <span>{timestampLabel}</span>
+        </div>
+      )}
+
       <div className="flex items-start justify-between gap-2 sm:gap-3">
         {/* Alça para arrastar: reordena dentro do app ou copia o texto ao arrastar para fora */}
         <button
@@ -454,29 +507,36 @@ export function NoteCard({
 
         {/* Conteúdo da nota sempre editável */}
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[#8B96A1] tabular-nums">
-            <span>{formatNoteDate(note.createdAt)}</span>
-            {note.durationSec !== null && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 rounded-md bg-[#262E36] px-1.5 py-0.5 text-[11px] font-medium text-[#A8B2BC]">
-                  <MicIcon className="h-3 w-3" />
-                  {formatDuration(note.durationSec)}
-                </span>
-              </>
-            )}
-            {hasNoteImages && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 rounded-md bg-[#262E36] px-1.5 py-0.5 text-[11px] font-medium text-[#A8B2BC]">
-                  <ImageIcon className="h-3 w-3" />
-                  {noteImages.length === 1
-                    ? '1 foto'
-                    : `${noteImages.length} fotos`}
-                </span>
-              </>
-            )}
-          </div>
+          {showTopMetadataRow && (
+            <div
+              style={{ fontSize: `${appearance.timestampSize}px` }}
+              className="flex flex-wrap items-center gap-2 text-[#8B96A1] tabular-nums"
+            >
+              {isTopLeftTimestamp && <span>{timestampLabel}</span>}
+              {note.durationSec !== null && (
+                <>
+                  {isTopLeftTimestamp && <span aria-hidden="true">·</span>}
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[#262E36] px-1.5 py-0.5 text-[11px] font-medium text-[#A8B2BC]">
+                    <MicIcon className="h-3 w-3" />
+                    {formatDuration(note.durationSec)}
+                  </span>
+                </>
+              )}
+              {hasNoteImages && (
+                <>
+                  {(isTopLeftTimestamp || note.durationSec !== null) && (
+                    <span aria-hidden="true">·</span>
+                  )}
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[#262E36] px-1.5 py-0.5 text-[11px] font-medium text-[#A8B2BC]">
+                    <ImageIcon className="h-3 w-3" />
+                    {noteImages.length === 1
+                      ? '1 foto'
+                      : `${noteImages.length} fotos`}
+                  </span>
+                </>
+              )}
+            </div>
+          )}
 
           {hasNoteImages && (
             <div
@@ -542,12 +602,13 @@ export function NoteCard({
                   window.setTimeout(() => textareaRef.current?.focus(), 0);
                 }
               }}
-              className="mt-2 cursor-text text-[15px] leading-relaxed whitespace-pre-wrap break-words text-[#ECF1F4]"
+              style={textStyle}
+              className="mt-2 cursor-text whitespace-pre-wrap break-words text-[#ECF1F4]"
             >
               {renderHighlightedPiece(draftText, searchQuery, `hl-${note.id}`)}
             </div>
           ) : (
-            <div className={hasNoteImages ? 'mt-2' : 'mt-1.5'}>
+            <div className={hasNoteImages || showTopMetadataRow ? 'mt-1.5' : ''}>
               <label htmlFor={`note-input-${note.id}`} className="sr-only">
                 Texto da nota (editável automaticamente)
               </label>
@@ -561,10 +622,11 @@ export function NoteCard({
                 onBlur={handleBlur}
                 onPaste={handlePaste}
                 onKeyDown={handleKeyDown}
+                style={textStyle}
                 placeholder={
                   hasNoteImages ? 'Adicionar legenda...' : 'Escreva sua nota...'
                 }
-                className="w-full resize-none overflow-hidden rounded-md bg-transparent px-0 py-0.5 text-[15px] leading-relaxed text-[#ECF1F4] placeholder-[#66717C]/80 focus:outline-none"
+                className="w-full resize-none overflow-hidden rounded-md bg-transparent px-0 py-0.5 text-[#ECF1F4] placeholder-[#66717C]/80 focus:outline-none"
               />
             </div>
           )}
@@ -597,7 +659,7 @@ export function NoteCard({
         {/* Ações alinhadas à direita */}
         <div
           className={`flex shrink-0 items-center gap-0.5 self-start ${
-            note.pinned ? 'pt-3' : ''
+            note.pinned && !isTopRightTimestamp ? 'pt-3' : ''
           }`}
         >
           <button
@@ -665,6 +727,17 @@ export function NoteCard({
           </button>
         </div>
       </div>
+
+      {(isBottomLeftTimestamp || isBottomRightTimestamp) && (
+        <div
+          style={{ fontSize: `${appearance.timestampSize}px` }}
+          className={`mt-2 flex items-center text-[#8B96A1] tabular-nums ${
+            isBottomRightTimestamp ? 'justify-end' : 'justify-start pl-7'
+          }`}
+        >
+          <span>{timestampLabel}</span>
+        </div>
+      )}
     </article>
   );
 }
