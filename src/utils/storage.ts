@@ -1,0 +1,333 @@
+import {
+  DEFAULT_SETTINGS,
+  DEFAULT_STORAGE,
+  Note,
+  NoteImage,
+  SpeechLanguage,
+  STORAGE_KEY,
+  VozNotaSettings,
+  VozNotaStorage,
+} from '../types/note';
+
+const VALID_LANGUAGES = new Set<SpeechLanguage>(['pt-BR', 'en-US', 'es-ES']);
+
+function sanitizeImages(raw: unknown): NoteImage[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return undefined;
+  }
+  const valid: NoteImage[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    if (
+      typeof obj.id === 'string' &&
+      typeof obj.dataUrl === 'string' &&
+      obj.dataUrl.startsWith('data:image/')
+    ) {
+      valid.push({
+        id: obj.id,
+        dataUrl: obj.dataUrl,
+        ...(typeof obj.name === 'string' ? { name: obj.name } : {}),
+      });
+    }
+  }
+  return valid.length > 0 ? valid : undefined;
+}
+
+function isValidNote(value: unknown): value is Note {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.id === 'string' &&
+    typeof candidate.text === 'string' &&
+    typeof candidate.createdAt === 'number' &&
+    typeof candidate.updatedAt === 'number' &&
+    typeof candidate.pinned === 'boolean' &&
+    (candidate.durationSec === null ||
+      candidate.durationSec === undefined ||
+      typeof candidate.durationSec === 'number')
+  );
+}
+
+function sanitizeSettings(raw: unknown): VozNotaSettings {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_SETTINGS };
+  }
+  const candidate = raw as Record<string, unknown>;
+  const language: SpeechLanguage =
+    typeof candidate.language === 'string' &&
+    VALID_LANGUAGES.has(candidate.language as SpeechLanguage)
+      ? (candidate.language as SpeechLanguage)
+      : DEFAULT_SETTINGS.language;
+
+  const soundFeedback =
+    typeof candidate.soundFeedback === 'boolean'
+      ? candidate.soundFeedback
+      : DEFAULT_SETTINGS.soundFeedback;
+
+  return { language, soundFeedback };
+}
+
+function normalizeLoadedNote(note: Note): Note {
+  const images = sanitizeImages(note.images);
+  const hasOrder =
+    typeof note.order === 'number' && Number.isFinite(note.order);
+  return {
+    ...note,
+    durationSec: typeof note.durationSec === 'number' ? note.durationSec : null,
+    ...(images ? { images } : {}),
+    ...(hasOrder ? { order: note.order } : {}),
+  };
+}
+
+export function loadStorage(): VozNotaStorage {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return {
+        version: 1,
+        notes: [],
+        settings: { ...DEFAULT_SETTINGS },
+      };
+    }
+
+    const parsed: unknown = JSON.parse(raw);
+
+    // Compatibilidade caso o valor salvo seja apenas um array de notas
+    if (Array.isArray(parsed)) {
+      return {
+        version: 1,
+        notes: parsed.filter(isValidNote).map(normalizeLoadedNote),
+        settings: { ...DEFAULT_SETTINGS },
+      };
+    }
+
+    if (!parsed || typeof parsed !== 'object') {
+      return { ...DEFAULT_STORAGE, settings: { ...DEFAULT_SETTINGS } };
+    }
+
+    const record = parsed as Record<string, unknown>;
+    const notes = Array.isArray(record.notes)
+      ? record.notes.filter(isValidNote).map(normalizeLoadedNote)
+      : [];
+
+    return {
+      version: 1,
+      notes,
+      settings: sanitizeSettings(record.settings),
+    };
+  } catch {
+    return {
+      version: 1,
+      notes: [],
+      settings: { ...DEFAULT_SETTINGS },
+    };
+  }
+}
+
+export function saveStorage(data: VozNotaStorage): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getStorageSizeLabel(data: VozNotaStorage): string {
+  try {
+    const serialized =
+      window.localStorage.getItem(STORAGE_KEY) ?? JSON.stringify(data);
+    const bytes = new Blob([serialized]).size;
+    if (bytes < 1024) {
+      return `${bytes} B`;
+    }
+    const kb = bytes / 1024;
+    return `${kb.toFixed(1).replace('.', ',')} KB`;
+  } catch {
+    return '0 B';
+  }
+}
+
+export function normalizeText(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+export function extractTags(text: string): string[] {
+  const matches = text.match(/#[a-zA-Z0-9À-ÿ_-]+/g);
+  if (!matches) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const tags: string[] = [];
+  for (const raw of matches) {
+    const lower = raw.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      tags.push(lower);
+    }
+  }
+  return tags;
+}
+
+export function isSameDay(timestampA: number, timestampB: number): boolean {
+  const a = new Date(timestampA);
+  const b = new Date(timestampB);
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+export function formatNoteDate(timestamp: number): string {
+  const date = new Date(timestamp);
+  const now = new Date();
+  const timeStr = date.toLocaleTimeString('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  if (isSameDay(timestamp, now.getTime())) {
+    return `Hoje, ${timeStr}`;
+  }
+
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (isSameDay(timestamp, yesterday.getTime())) {
+    return `Ontem, ${timeStr}`;
+  }
+
+  const dateStr = date.toLocaleDateString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+  return `${dateStr}, ${timeStr}`;
+}
+
+export function formatDuration(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+export function createNoteId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `vn_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export function sortNotes(notes: Note[]): Note[] {
+  return [...notes].sort((a, b) => {
+    if (a.pinned !== b.pinned) {
+      return a.pinned ? -1 : 1;
+    }
+    const aHasOrder = typeof a.order === 'number' && Number.isFinite(a.order);
+    const bHasOrder = typeof b.order === 'number' && Number.isFinite(b.order);
+    if (aHasOrder && bHasOrder) {
+      if ((a.order as number) !== (b.order as number)) {
+        return (a.order as number) - (b.order as number);
+      }
+    } else if (aHasOrder !== bHasOrder) {
+      // Notas recém-criadas (sem ordem manual) continuam aparecendo no topo
+      return aHasOrder ? 1 : -1;
+    }
+    return b.createdAt - a.createdAt;
+  });
+}
+
+export function formatNoteCount(count: number): string {
+  return count === 1 ? '1 nota' : `${count} notas`;
+}
+
+export interface TextSegment {
+  text: string;
+  isMatch: boolean;
+}
+
+/**
+ * Divide o texto original em trechos planos e trechos correspondentes à busca
+ * ignorando maiúsculas/minúsculas e acentos, preservando os caracteres originais
+ * (100% seguro contra XSS pois não gera HTML cru).
+ */
+export function getHighlightSegments(
+  text: string,
+  rawQuery: string,
+): TextSegment[] {
+  const normalizedQuery = normalizeText(rawQuery.trim());
+  if (!normalizedQuery) {
+    return [{ text, isMatch: false }];
+  }
+
+  let normalized = '';
+  const mapStart: number[] = [];
+  const mapEnd: number[] = [];
+
+  for (let i = 0; i < text.length; ) {
+    const codePoint = text.codePointAt(i);
+    if (codePoint === undefined) {
+      break;
+    }
+    const charLen = codePoint > 0xffff ? 2 : 1;
+    const originalChar = text.slice(i, i + charLen);
+    const normChar = normalizeText(originalChar);
+
+    for (let j = 0; j < normChar.length; j += 1) {
+      normalized += normChar[j];
+      mapStart.push(i);
+      mapEnd.push(i + charLen);
+    }
+    i += charLen;
+  }
+
+  const ranges: Array<[number, number]> = [];
+  let cursor = 0;
+  const qLen = normalizedQuery.length;
+
+  while (cursor <= normalized.length - qLen) {
+    const foundIndex = normalized.indexOf(normalizedQuery, cursor);
+    if (foundIndex === -1) {
+      break;
+    }
+    const origStart = mapStart[foundIndex];
+    const origEnd = mapEnd[foundIndex + qLen - 1];
+    if (origStart !== undefined && origEnd !== undefined) {
+      const prev = ranges[ranges.length - 1];
+      if (prev && origStart <= prev[1]) {
+        prev[1] = Math.max(prev[1], origEnd);
+      } else {
+        ranges.push([origStart, origEnd]);
+      }
+    }
+    cursor = foundIndex + qLen;
+  }
+
+  if (ranges.length === 0) {
+    return [{ text, isMatch: false }];
+  }
+
+  const segments: TextSegment[] = [];
+  let lastIndex = 0;
+
+  for (const [start, end] of ranges) {
+    if (start > lastIndex) {
+      segments.push({ text: text.slice(lastIndex, start), isMatch: false });
+    }
+    segments.push({ text: text.slice(start, end), isMatch: true });
+    lastIndex = end;
+  }
+
+  if (lastIndex < text.length) {
+    segments.push({ text: text.slice(lastIndex), isMatch: false });
+  }
+
+  return segments;
+}
