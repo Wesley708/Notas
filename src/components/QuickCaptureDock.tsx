@@ -150,7 +150,7 @@ export function QuickCaptureDock({
   };
 
   const keyBaseClass =
-    'inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl border px-3.5 text-[13px] font-semibold whitespace-nowrap transition-[transform,background-color,border-color,color,box-shadow] duration-150 sm:h-12 sm:px-5 active:translate-y-[2px]';
+    'inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold whitespace-nowrap transition-[transform,background-color,border-color,color,box-shadow] duration-150 sm:h-12 sm:gap-2 sm:px-5 sm:text-[13px] active:translate-y-[2px]';
 
   const neutralKeyClass = `${keyBaseClass} border-[var(--vn-border)] bg-[var(--vn-card)] text-[var(--vn-text)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_3px_0_rgba(0,0,0,0.38)] hover:bg-[var(--vn-card-hover)] hover:border-[var(--vn-muted)]/60 active:shadow-[inset_0_1px_2px_rgba(0,0,0,0.25),0_1px_0_rgba(0,0,0,0.35)]`;
 
@@ -281,7 +281,7 @@ export function QuickCaptureDock({
         </div>
 
         {/* Console tátil de transporte do gravador */}
-        <div className="flex w-full items-center justify-center gap-2.5 border-t border-[var(--vn-border-subtle)] px-4 pt-3 pb-3.5 sm:gap-4 sm:px-6">
+        <div className="flex w-full items-center justify-center gap-2 border-t border-[var(--vn-border-subtle)] px-3 pt-3 pb-3.5 sm:gap-4 sm:px-6">
           <button
             type="button"
             onClick={onDiscardVoiceNote}
@@ -392,7 +392,7 @@ export function QuickCaptureDock({
       </div>
 
       {/* Console tátil do gravador: botões encorpados em volta do disparador central */}
-      <div className="flex w-full items-center justify-center gap-2.5 border-t border-[var(--vn-border-subtle)] px-4 pt-3 pb-3.5 sm:gap-4 sm:px-6">
+      <div className="flex w-full items-center justify-center gap-2 border-t border-[var(--vn-border-subtle)] px-3 pt-3 pb-3.5 sm:gap-4 sm:px-6">
         <button
           type="button"
           onClick={() => onOpenImagePicker(hasTextDraft)}

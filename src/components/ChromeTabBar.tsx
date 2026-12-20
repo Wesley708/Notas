@@ -30,6 +30,7 @@ interface ChromeTabBarProps {
   onDeleteTab: (id: string) => void;
   onDropNoteOnTab: (noteId: string, folderId: string | undefined) => void;
   onOpenSettings: () => void;
+  onNotify?: (message: string) => void;
 }
 
 export function ChromeTabBar({
@@ -50,6 +51,7 @@ export function ChromeTabBar({
   onDeleteTab,
   onDropNoteOnTab,
   onOpenSettings,
+  onNotify,
 }: ChromeTabBarProps) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -614,7 +616,10 @@ export function ChromeTabBar({
 
         <div className="flex shrink-0 items-center gap-2">
           <PWAInstallButton heightPx={searchHeight} radiusPx={8} />
-          <FullscreenButton heightPx={searchHeight} />
+          <FullscreenButton
+            heightPx={searchHeight}
+            onUnavailable={onNotify}
+          />
           <button
             type="button"
             onClick={onOpenSettings}

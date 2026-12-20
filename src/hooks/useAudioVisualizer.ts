@@ -18,6 +18,17 @@ function getAudioContextCtor(): AudioContextConstructor | null {
   return win.AudioContext || win.webkitAudioContext || null;
 }
 
+function isMobileAudioDevice(): boolean {
+  if (typeof navigator === 'undefined') {
+    return false;
+  }
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) {
+    return true;
+  }
+  return navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua);
+}
+
 export interface UseAudioVisualizerReturn {
   levels: number[];
   isFallback: boolean;
@@ -176,6 +187,16 @@ export function useAudioVisualizer(active: boolean): UseAudioVisualizerReturn {
         }
       }
     };
+
+    // No Android/iOS, o microfone é exclusivo: abrir getUserMedia em paralelo
+    // derruba o SpeechRecognition. Usa a animação suave para manter a voz estável.
+    if (isMobileAudioDevice()) {
+      startFallbackAnimation();
+      return () => {
+        cancelled = true;
+        releaseHardware();
+      };
+    }
 
     // Aguarda a Web Speech API assumir o microfone antes de abrir captura paralela
     // (evita conflito no PipeWire/PulseAudio do Ubuntu e evita chamada extra se falhar permissão)

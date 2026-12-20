@@ -1312,6 +1312,11 @@ export default function App() {
   const handleMicPointerDown = (
     event: React.PointerEvent<HTMLButtonElement>,
   ) => {
+    // Em telas sensíveis ao toque (Android/iOS), deixa o onClick iniciar o microfone
+    // para garantir o gesto válido de permissão do navegador e evitar conflito ao tocar.
+    if (event.pointerType === 'touch') {
+      return;
+    }
     if (event.pointerType === 'mouse' && event.button !== 0) {
       return;
     }
@@ -1701,6 +1706,7 @@ export default function App() {
         onDeleteTab={handleDeleteTab}
         onDropNoteOnTab={handleMoveNoteToFolder}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        onNotify={showNotice}
       />
 
       {/* Área de trabalho principal */}

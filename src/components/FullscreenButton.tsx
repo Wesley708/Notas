@@ -3,6 +3,7 @@ import { MaximizeIcon } from './Icons';
 
 interface FullscreenButtonProps {
   heightPx: number;
+  onUnavailable?: (message: string) => void;
 }
 
 interface WebkitDocument extends Document {
@@ -14,7 +15,7 @@ interface WebkitElement extends HTMLElement {
   webkitRequestFullscreen?: () => Promise<void> | void;
 }
 
-function getIsFullscreen(): boolean {
+function isTrueFullscreen(): boolean {
   if (typeof document === 'undefined' || typeof window === 'undefined') {
     return false;
   }
@@ -28,46 +29,54 @@ function getIsFullscreen(): boolean {
   return false;
 }
 
+function isIOSPhone(): boolean {
+  if (typeof navigator === 'undefined') {
+    return false;
+  }
+  return /iPhone|iPod/i.test(navigator.userAgent);
+}
+
 function getCanRequestFullscreen(): boolean {
   if (typeof document === 'undefined') {
     return false;
   }
-  const doc = document as WebkitDocument;
-  const el = document.documentElement as WebkitElement;
-  if (
-    doc.fullscreenEnabled === false &&
-    doc.webkitFullscreenEnabled === false
-  ) {
+  // iPhone (Safari/Chrome no iOS) não suporta Fullscreen API no documento.
+  if (isIOSPhone()) {
     return false;
   }
-  if (doc.fullscreenEnabled === false && doc.webkitFullscreenEnabled === undefined) {
+  const doc = document as WebkitDocument;
+  const el = document.documentElement as WebkitElement;
+  if (doc.fullscreenEnabled === false && doc.webkitFullscreenEnabled !== true) {
     return false;
   }
   return Boolean(el.requestFullscreen || el.webkitRequestFullscreen);
 }
 
-export function FullscreenButton({ heightPx }: FullscreenButtonProps) {
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(getIsFullscreen);
+export function FullscreenButton({
+  heightPx,
+  onUnavailable,
+}: FullscreenButtonProps) {
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(isTrueFullscreen);
   const [canRequest, setCanRequest] = useState<boolean>(getCanRequestFullscreen);
 
   useEffect(() => {
-    setIsFullscreen(getIsFullscreen());
+    setIsFullscreen(isTrueFullscreen());
     setCanRequest(getCanRequestFullscreen());
 
     const handleChange = () => {
-      setIsFullscreen(getIsFullscreen());
+      setIsFullscreen(isTrueFullscreen());
     };
 
     document.addEventListener('fullscreenchange', handleChange);
     document.addEventListener('webkitfullscreenchange', handleChange);
 
-    const mediaQuery = window.matchMedia?.('(display-mode: fullscreen)');
-    mediaQuery?.addEventListener?.('change', handleChange);
+    const fsQuery = window.matchMedia?.('(display-mode: fullscreen)');
+    fsQuery?.addEventListener?.('change', handleChange);
 
     return () => {
       document.removeEventListener('fullscreenchange', handleChange);
       document.removeEventListener('webkitfullscreenchange', handleChange);
-      mediaQuery?.removeEventListener?.('change', handleChange);
+      fsQuery?.removeEventListener?.('change', handleChange);
     };
   }, []);
 
@@ -77,16 +86,40 @@ export function FullscreenButton({ heightPx }: FullscreenButtonProps) {
 
   const handleEnterFullscreen = () => {
     const el = document.documentElement as WebkitElement;
-    try {
-      if (el.requestFullscreen) {
-        void el.requestFullscreen().catch(() => {
-          // Ignora bloqueios de permissão de tela cheia no navegador/iframe.
-        });
-      } else if (el.webkitRequestFullscreen) {
-        void Promise.resolve(el.webkitRequestFullscreen()).catch(() => {});
+    const notifyBlocked = () => {
+      onUnavailable?.(
+        'O navegador bloqueou a tela cheia aqui. Abra o VozNota direto em uma aba do Chrome no celular.',
+      );
+    };
+
+    if (el.requestFullscreen) {
+      let promise: Promise<void> | undefined;
+      try {
+        // Mantém a chamada síncrona no gesto do usuário (obrigatório no Chrome Android).
+        promise = el.requestFullscreen({ navigationUI: 'hide' });
+      } catch {
+        try {
+          promise = el.requestFullscreen();
+        } catch {
+          notifyBlocked();
+          return;
+        }
       }
-    } catch {
-      // Ignora erro síncrono se o navegador negar a entrada em tela cheia.
+      if (promise && typeof promise.catch === 'function') {
+        promise.catch(notifyBlocked);
+      }
+      return;
+    }
+
+    if (el.webkitRequestFullscreen) {
+      try {
+        const result = el.webkitRequestFullscreen();
+        if (result && typeof result.catch === 'function') {
+          result.catch(notifyBlocked);
+        }
+      } catch {
+        notifyBlocked();
+      }
     }
   };
 
@@ -97,7 +130,7 @@ export function FullscreenButton({ heightPx }: FullscreenButtonProps) {
       aria-label="Entrar em tela cheia"
       title="Tela cheia"
       style={{ height: `${heightPx}px` }}
-      className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-[var(--vn-border-subtle)] bg-[var(--vn-bg)] px-2.5 text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:text-[var(--vn-text)] sm:px-3 whitespace-nowrap shrink-0"
+      className="inline-flex min-w-[38px] shrink-0 cursor-pointer touch-manipulation items-center justify-center gap-2 rounded-lg border border-[var(--vn-border-subtle)] bg-[var(--vn-bg)] px-2.5 text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:text-[var(--vn-text)] sm:px-3 whitespace-nowrap"
     >
       <MaximizeIcon className="h-4 w-4" />
       <span className="hidden sm:inline">Tela cheia</span>

@@ -47,6 +47,13 @@ interface WindowWithSpeech extends Window {
   webkitSpeechRecognition?: SpeechRecognitionConstructor;
 }
 
+function isAndroidDevice(): boolean {
+  if (typeof navigator === 'undefined') {
+    return false;
+  }
+  return /Android/i.test(navigator.userAgent || '');
+}
+
 function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
   if (typeof window === 'undefined') {
     return null;
@@ -88,6 +95,7 @@ export interface UseSpeechRecognitionReturn {
 }
 
 const RESTART_DELAY_MS = 150;
+const ANDROID_RESTART_DELAY_MS = 220;
 const RAPID_END_THRESHOLD_MS = 450;
 const MAX_CONSECUTIVE_RAPID_ENDS = 4;
 
@@ -294,9 +302,12 @@ export function useSpeechRecognition({
       }
     }
 
+    const isAndroid = isAndroidDevice();
     const recognition = new Ctor();
     recognition.lang = languageRef.current;
-    recognition.continuous = true;
+    // No Chrome Android, continuous=true costuma travar ou duplicar frases.
+    // Usar continuous=false com reinício automático mantém o microfone estável.
+    recognition.continuous = !isAndroid;
     recognition.interimResults = true;
 
     recognition.onresult = (event: SpeechRecognitionEventLike) => {
@@ -442,13 +453,14 @@ export function useSpeechRecognition({
         rapidEndCountRef.current = 0;
       }
 
+      const restartDelay = isAndroid ? ANDROID_RESTART_DELAY_MS : RESTART_DELAY_MS;
       restartTimerRef.current = window.setTimeout(() => {
         restartTimerRef.current = null;
         if (!isRecordingRef.current || blockRestartRef.current) {
           return;
         }
         startCycleRef.current();
-      }, RESTART_DELAY_MS);
+      }, restartDelay);
     };
 
     try {
