@@ -1,24 +1,29 @@
-const CACHE_NAME = 'voznota-cache-v2';
+const CACHE_NAME = 'voznota-cache-v3';
+
+const resolveAppPath = (relativePath) =>
+  new URL(relativePath, self.location.href).pathname;
+
+const INDEX_PATH = resolveAppPath('./index.html');
 
 const APP_SHELL_ASSETS = [
-  '/',
-  '/index.html',
-  '/manifest.json',
-  '/icon.svg',
-  '/icon-maskable.svg',
-  '/pwa-192x192.png',
-  '/pwa-512x512.png',
-  '/apple-touch-icon.png',
+  resolveAppPath('./'),
+  INDEX_PATH,
+  resolveAppPath('./manifest.json'),
+  resolveAppPath('./icon.svg'),
+  resolveAppPath('./icon-maskable.svg'),
+  resolveAppPath('./pwa-192x192.png'),
+  resolveAppPath('./pwa-512x512.png'),
+  resolveAppPath('./apple-touch-icon.png'),
 ];
 
 const STATIC_MEDIA_PATHS = [
-  '/manifest.json',
-  '/icon.svg',
-  '/icon-maskable.svg',
-  '/pwa-192x192.png',
-  '/pwa-512x512.png',
-  '/pwa-maskable-512x512.png',
-  '/apple-touch-icon.png',
+  resolveAppPath('./manifest.json'),
+  resolveAppPath('./icon.svg'),
+  resolveAppPath('./icon-maskable.svg'),
+  resolveAppPath('./pwa-192x192.png'),
+  resolveAppPath('./pwa-512x512.png'),
+  resolveAppPath('./pwa-maskable-512x512.png'),
+  resolveAppPath('./apple-touch-icon.png'),
 ];
 
 self.addEventListener('install', (event) => {
@@ -75,11 +80,11 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
-            void caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
+            void caches.open(CACHE_NAME).then((cache) => cache.put(INDEX_PATH, copy));
           }
           return response;
         })
-        .catch(() => caches.match('/index.html')),
+        .catch(() => caches.match(INDEX_PATH)),
     );
     return;
   }
