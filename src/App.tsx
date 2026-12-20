@@ -85,6 +85,18 @@ export default function App() {
   >('delete');
   const pendingDeleteTimerRef = useRef<number | null>(null);
   const pendingDeleteIdRef = useRef<string | null>(null);
+  const [deletedTab, setDeletedTab] = useState<{
+    name: string;
+    previousActiveTabId: ActiveTabId;
+    kind: 'principal' | 'folder';
+    folder?: NoteFolder;
+    folderIndex?: number;
+    movedNoteIds: string[];
+    previousPrincipalName?: string;
+    promotedFolder?: NoteFolder;
+    promotedNoteIds?: string[];
+  } | null>(null);
+  const deletedTabTimerRef = useRef<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([]);
@@ -119,6 +131,9 @@ export default function App() {
     return () => {
       if (noticeTimerRef.current !== null) {
         window.clearTimeout(noticeTimerRef.current);
+      }
+      if (deletedTabTimerRef.current !== null) {
+        window.clearTimeout(deletedTabTimerRef.current);
       }
       if (voiceCommandRestartTimerRef.current !== null) {
         window.clearTimeout(voiceCommandRestartTimerRef.current);
@@ -213,6 +228,10 @@ export default function App() {
     [pendingDeleteId, store.notes],
   );
 
+  const storeRef = useRef<VozNotaStorage>(store);
+  storeRef.current = store;
+  const activeTabIdRef = useRef<ActiveTabId>(activeTabId);
+  activeTabIdRef.current = activeTabId;
   const folders = useMemo(() => store.folders ?? [], [store.folders]);
   const foldersRef = useRef<NoteFolder[]>(folders);
   foldersRef.current = folders;
@@ -739,17 +758,59 @@ export default function App() {
   );
 
   const handleDeleteTab = useCallback((id: string) => {
+    const currentStore = storeRef.current;
+    const currentFolders = currentStore.folders ?? [];
+    const currentActiveTab = activeTabIdRef.current;
+
+    const scheduleRestoreToast = (snapshot: {
+      name: string;
+      previousActiveTabId: ActiveTabId;
+      kind: 'principal' | 'folder';
+      folder?: NoteFolder;
+      folderIndex?: number;
+      movedNoteIds: string[];
+      previousPrincipalName?: string;
+      promotedFolder?: NoteFolder;
+      promotedNoteIds?: string[];
+    }) => {
+      if (deletedTabTimerRef.current !== null) {
+        window.clearTimeout(deletedTabTimerRef.current);
+      }
+      setNotice(null);
+      setDeletedTab(snapshot);
+      deletedTabTimerRef.current = window.setTimeout(() => {
+        setDeletedTab(null);
+        deletedTabTimerRef.current = null;
+      }, 8000);
+    };
+
     if (id === 'principal') {
-      const nextTab = foldersRef.current[0];
+      const nextTab = currentFolders[0];
       if (!nextTab) {
         return;
       }
+      const previousPrincipalName =
+        currentStore.settings.appearance.principalTabName;
+      const promotedNoteIds = currentStore.notes
+        .filter((note) => note.folderId === nextTab.id)
+        .map((note) => note.id);
+
+      scheduleRestoreToast({
+        name: previousPrincipalName,
+        previousActiveTabId: currentActiveTab,
+        kind: 'principal',
+        movedNoteIds: [],
+        previousPrincipalName,
+        promotedFolder: nextTab,
+        promotedNoteIds,
+      });
+
       setStore((prev) => {
-        const currentFolders = prev.folders ?? [];
-        if (currentFolders.length === 0) {
+        const prevFolders = prev.folders ?? [];
+        if (prevFolders.length === 0) {
           return prev;
         }
-        const [promoted, ...remainingFolders] = currentFolders;
+        const [promoted, ...remainingFolders] = prevFolders;
         return {
           ...prev,
           folders: remainingFolders,
@@ -776,6 +837,25 @@ export default function App() {
       return;
     }
 
+    const folderIndex = currentFolders.findIndex((folder) => folder.id === id);
+    const removedFolder =
+      folderIndex >= 0 ? currentFolders[folderIndex] : undefined;
+    if (!removedFolder) {
+      return;
+    }
+    const movedNoteIds = currentStore.notes
+      .filter((note) => note.folderId === id)
+      .map((note) => note.id);
+
+    scheduleRestoreToast({
+      name: removedFolder.name,
+      previousActiveTabId: currentActiveTab,
+      kind: 'folder',
+      folder: removedFolder,
+      folderIndex,
+      movedNoteIds,
+    });
+
     setStore((prev) => ({
       ...prev,
       folders: (prev.folders ?? []).filter((folder) => folder.id !== id),
@@ -790,6 +870,80 @@ export default function App() {
     }));
     setActiveTabId((current) => (current === id ? 'principal' : current));
   }, []);
+
+  const handleRestoreTab = useCallback(() => {
+    if (!deletedTab) {
+      return;
+    }
+    if (deletedTabTimerRef.current !== null) {
+      window.clearTimeout(deletedTabTimerRef.current);
+      deletedTabTimerRef.current = null;
+    }
+
+    const snapshot = deletedTab;
+    setDeletedTab(null);
+
+    if (snapshot.kind === 'principal' && snapshot.promotedFolder) {
+      const promotedFolder = snapshot.promotedFolder;
+      const promotedNoteIdSet = new Set(snapshot.promotedNoteIds ?? []);
+      setStore((prev) => {
+        const currentFolders = prev.folders ?? [];
+        const hasPromoted = currentFolders.some(
+          (folder) => folder.id === promotedFolder.id,
+        );
+        return {
+          ...prev,
+          folders: hasPromoted
+            ? currentFolders
+            : [promotedFolder, ...currentFolders],
+          settings: {
+            ...prev.settings,
+            appearance: {
+              ...prev.settings.appearance,
+              principalTabName:
+                snapshot.previousPrincipalName ??
+                prev.settings.appearance.principalTabName,
+            },
+          },
+          notes: prev.notes.map((note) =>
+            promotedNoteIdSet.has(note.id)
+              ? { ...note, folderId: promotedFolder.id }
+              : note,
+          ),
+        };
+      });
+      setActiveTabId(snapshot.previousActiveTabId);
+      showNotice(`Guia "${snapshot.name}" restaurada.`);
+      return;
+    }
+
+    if (snapshot.kind === 'folder' && snapshot.folder) {
+      const folder = snapshot.folder;
+      const insertIndex = snapshot.folderIndex ?? 0;
+      const movedNoteIdSet = new Set(snapshot.movedNoteIds);
+      setStore((prev) => {
+        const currentFolders = prev.folders ?? [];
+        const nextFolders = currentFolders.some((item) => item.id === folder.id)
+          ? currentFolders
+          : [
+              ...currentFolders.slice(0, Math.min(insertIndex, currentFolders.length)),
+              folder,
+              ...currentFolders.slice(Math.min(insertIndex, currentFolders.length)),
+            ];
+        return {
+          ...prev,
+          folders: nextFolders,
+          notes: prev.notes.map((note) =>
+            movedNoteIdSet.has(note.id)
+              ? { ...note, folderId: folder.id }
+              : note,
+          ),
+        };
+      });
+      setActiveTabId(folder.id);
+      showNotice(`Guia "${snapshot.name}" restaurada.`);
+    }
+  }, [deletedTab, showNotice]);
 
   const handleMoveNoteToFolder = useCallback(
     (noteId: string, folderId: string | undefined) => {
@@ -2139,7 +2293,7 @@ export default function App() {
             onClearSelection={handleClearSelection}
           />
 
-          {/* Toast flutuante de exclusão/recorte reversível (5 segundos) */}
+          {/* Toast flutuante de exclusão/recorte reversível de nota (5 segundos) */}
           <UndoDeleteToast
             visible={pendingDeleteId !== null}
             onUndo={handleUndoDelete}
@@ -2149,8 +2303,19 @@ export default function App() {
             }
           />
 
+          {/* Toast flutuante para restaurar guia excluída (8 segundos) */}
+          <UndoDeleteToast
+            visible={pendingDeleteId === null && deletedTab !== null}
+            onUndo={handleRestoreTab}
+            bottomOffsetClass={selectedVisibleNotes.length > 0 ? 'bottom-20' : 'bottom-4'}
+            message={
+              deletedTab ? `Guia "${deletedTab.name}" excluída` : 'Guia excluída'
+            }
+            actionLabel="Restaurar"
+          />
+
           {/* Aviso flutuante temporário */}
-          {notice && pendingDeleteId === null && (
+          {notice && pendingDeleteId === null && deletedTab === null && (
             <div
               data-print-ignore="true"
               role="status"
@@ -2202,6 +2367,7 @@ export default function App() {
             onPasteFromButton={() => void handlePasteFromButton()}
             onRemoveDraftImage={handleRemoveDraftImage}
             onPreviewImage={setLightboxImage}
+            onNotify={showNotice}
           />
         </footer>
         </div>

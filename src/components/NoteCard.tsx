@@ -7,7 +7,11 @@ import {
   NoteImage,
 } from '../types/note';
 import { getCardShadowCss, getFontFamilyStack } from '../utils/appearance';
-import { extractClipboardImages, processImageFile } from '../utils/images';
+import {
+  copyImageToClipboard,
+  extractClipboardImages,
+  processImageFile,
+} from '../utils/images';
 import {
   extractTags,
   formatDuration,
@@ -145,6 +149,7 @@ export function NoteCard({
   onDropOnNote,
 }: NoteCardProps) {
   const [copied, setCopied] = useState(false);
+  const [copiedImageId, setCopiedImageId] = useState<string | null>(null);
   const [draftText, setDraftText] = useState(note.text);
   const [isFocused, setIsFocused] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -152,6 +157,7 @@ export function NoteCard({
     () => note.text.split('\n').length > MAX_COLLAPSED_LINES,
   );
   const copiedTimerRef = useRef<number | null>(null);
+  const copiedImageTimerRef = useRef<number | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const pendingTextRef = useRef<string | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
@@ -272,6 +278,9 @@ export function NoteCard({
     return () => {
       if (copiedTimerRef.current !== null) {
         window.clearTimeout(copiedTimerRef.current);
+      }
+      if (copiedImageTimerRef.current !== null) {
+        window.clearTimeout(copiedImageTimerRef.current);
       }
       if (longPressTimerRef.current !== null) {
         window.clearTimeout(longPressTimerRef.current);
@@ -481,6 +490,49 @@ export function NoteCard({
       trimmed,
       nextImages.length > 0 ? nextImages : undefined,
     );
+  };
+
+  const handleCopyImage = async (
+    event: React.MouseEvent,
+    image: NoteImage,
+  ) => {
+    event.stopPropagation();
+    const result = await copyImageToClipboard(image.dataUrl);
+    if (result === 'unsupported') {
+      onCopyError?.('Seu navegador não permite copiar imagens automaticamente.');
+      return;
+    }
+    if (result === 'denied') {
+      onCopyError?.('Não foi possível copiar a foto para a área de transferência.');
+      return;
+    }
+    setCopiedImageId(image.id);
+    if (copiedImageTimerRef.current !== null) {
+      window.clearTimeout(copiedImageTimerRef.current);
+    }
+    copiedImageTimerRef.current = window.setTimeout(() => {
+      setCopiedImageId(null);
+      copiedImageTimerRef.current = null;
+    }, 1800);
+    onCopyError?.('Foto copiada.');
+  };
+
+  const handleCutImage = async (
+    event: React.MouseEvent,
+    image: NoteImage,
+  ) => {
+    event.stopPropagation();
+    const result = await copyImageToClipboard(image.dataUrl);
+    if (result === 'unsupported') {
+      onCopyError?.('Seu navegador não permite recortar imagens automaticamente.');
+      return;
+    }
+    if (result === 'denied') {
+      onCopyError?.('Não foi possível recortar a foto. Ela foi mantida na nota.');
+      return;
+    }
+    handleRemoveImage(image.id);
+    onCopyError?.('Foto recortada para a área de transferência.');
   };
 
   const handlePaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -975,15 +1027,42 @@ export function NoteCard({
                     }`}
                   />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleRemoveImage(image.id)}
-                  aria-label="Remover foto da nota"
-                  title="Remover foto"
-                  className="absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/75 text-white opacity-0 transition-opacity duration-150 hover:bg-[#E05252] focus:opacity-100 group-hover/img:opacity-100"
-                >
-                  <CloseIcon className="h-3.5 w-3.5" />
-                </button>
+                <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-95 transition-opacity duration-150 sm:opacity-0 sm:focus-within:opacity-100 sm:group-hover/img:opacity-100">
+                  <button
+                    type="button"
+                    onClick={(event) => void handleCopyImage(event, image)}
+                    aria-label="Copiar foto"
+                    title="Copiar foto"
+                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white backdrop-blur-xs transition-colors duration-150 hover:bg-[var(--vn-accent)] hover:text-[var(--vn-accent-ink)]"
+                  >
+                    {copiedImageId === image.id ? (
+                      <CheckIcon className="h-3.5 w-3.5" />
+                    ) : (
+                      <CopyIcon className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(event) => void handleCutImage(event, image)}
+                    aria-label="Recortar foto"
+                    title="Recortar foto"
+                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white backdrop-blur-xs transition-colors duration-150 hover:bg-[var(--vn-accent)] hover:text-[var(--vn-accent-ink)]"
+                  >
+                    <ScissorsIcon className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      handleRemoveImage(image.id);
+                    }}
+                    aria-label="Remover foto da nota"
+                    title="Remover foto"
+                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white backdrop-blur-xs transition-colors duration-150 hover:bg-[#E05252]"
+                  >
+                    <CloseIcon className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>

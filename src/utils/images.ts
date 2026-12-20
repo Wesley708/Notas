@@ -263,3 +263,49 @@ export async function readClipboardContent(): Promise<{
     reason: readDeniedOrFailed ? 'denied' : 'unsupported',
   };
 }
+
+async function dataUrlToPngBlob(dataUrl: string): Promise<Blob | null> {
+  try {
+    const img = await loadImageElement(dataUrl);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, img.naturalWidth || img.width);
+    canvas.height = Math.max(1, img.naturalHeight || img.height);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return null;
+    }
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob((blob) => resolve(blob), 'image/png');
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function copyImageToClipboard(
+  dataUrl: string,
+): Promise<'ok' | 'unsupported' | 'denied'> {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.clipboard ||
+    typeof navigator.clipboard.write !== 'function' ||
+    typeof ClipboardItem === 'undefined'
+  ) {
+    return 'unsupported';
+  }
+
+  const pngBlob = await dataUrlToPngBlob(dataUrl);
+  if (!pngBlob) {
+    return 'denied';
+  }
+
+  try {
+    await navigator.clipboard.write([
+      new ClipboardItem({ 'image/png': pngBlob }),
+    ]);
+    return 'ok';
+  } catch {
+    return 'denied';
+  }
+}

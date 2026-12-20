@@ -1,13 +1,17 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppearanceSettings, NoteImage } from '../types/note';
+import { copyImageToClipboard } from '../utils/images';
 import { AudioWaveform } from './AudioWaveform';
 import {
+  CheckIcon,
   ClipboardIcon,
   CloseIcon,
+  CopyIcon,
   ImageIcon,
   MicIcon,
   PauseIcon,
   PlayIcon,
+  ScissorsIcon,
   SendIcon,
   TrashIcon,
 } from './Icons';
@@ -42,6 +46,7 @@ interface QuickCaptureDockProps {
   onPasteFromButton: () => void;
   onRemoveDraftImage: (imageId: string) => void;
   onPreviewImage: (image: NoteImage) => void;
+  onNotify?: (message: string) => void;
 }
 
 function formatTimer(totalSeconds: number): string {
@@ -81,9 +86,20 @@ export function QuickCaptureDock({
   onPasteFromButton,
   onRemoveDraftImage,
   onPreviewImage,
+  onNotify,
 }: QuickCaptureDockProps) {
   const voiceScrollRef = useRef<HTMLDivElement>(null);
   const voiceEditTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const copiedImageTimerRef = useRef<number | null>(null);
+  const [copiedImageId, setCopiedImageId] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedImageTimerRef.current !== null) {
+        window.clearTimeout(copiedImageTimerRef.current);
+      }
+    };
+  }, []);
 
   const showVoiceMode =
     isVoiceSessionActive || hasPendingVoiceDraft || isEditingVoiceDraft;
@@ -121,6 +137,49 @@ export function QuickCaptureDock({
     ? Boolean(draftText.trim()) || hasImages
     : hasVoiceText || hasImages;
 
+  const handleCopyDraftImage = async (
+    event: React.MouseEvent,
+    image: NoteImage,
+  ) => {
+    event.stopPropagation();
+    const result = await copyImageToClipboard(image.dataUrl);
+    if (result === 'unsupported') {
+      onNotify?.('Seu navegador não permite copiar imagens automaticamente.');
+      return;
+    }
+    if (result === 'denied') {
+      onNotify?.('Não foi possível copiar a foto para a área de transferência.');
+      return;
+    }
+    setCopiedImageId(image.id);
+    if (copiedImageTimerRef.current !== null) {
+      window.clearTimeout(copiedImageTimerRef.current);
+    }
+    copiedImageTimerRef.current = window.setTimeout(() => {
+      setCopiedImageId(null);
+      copiedImageTimerRef.current = null;
+    }, 1800);
+    onNotify?.('Foto copiada.');
+  };
+
+  const handleCutDraftImage = async (
+    event: React.MouseEvent,
+    image: NoteImage,
+  ) => {
+    event.stopPropagation();
+    const result = await copyImageToClipboard(image.dataUrl);
+    if (result === 'unsupported') {
+      onNotify?.('Seu navegador não permite recortar imagens automaticamente.');
+      return;
+    }
+    if (result === 'denied') {
+      onNotify?.('Não foi possível recortar a foto. Ela foi mantida no rascunho.');
+      return;
+    }
+    onRemoveDraftImage(image.id);
+    onNotify?.('Foto recortada para a área de transferência.');
+  };
+
   const renderThumbnailStrip = () => {
     if (!hasImages) {
       return null;
@@ -131,7 +190,7 @@ export function QuickCaptureDock({
         {draftImages.map((image) => (
           <div
             key={image.id}
-            className="group relative h-14 w-14 overflow-hidden rounded-xl border border-[var(--vn-border-subtle)] bg-[var(--vn-card)]"
+            className="group relative h-[72px] w-[96px] overflow-hidden rounded-xl border border-[var(--vn-border-subtle)] bg-[var(--vn-card)]"
           >
             <button
               type="button"
@@ -145,15 +204,42 @@ export function QuickCaptureDock({
                 className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-105"
               />
             </button>
-            <button
-              type="button"
-              onClick={() => onRemoveDraftImage(image.id)}
-              aria-label="Remover foto do rascunho"
-              title="Remover foto"
-              className="absolute top-1 right-1 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white transition-colors duration-150 hover:bg-[#E05252]"
-            >
-              <CloseIcon className="h-3 w-3" />
-            </button>
+            <div className="absolute top-1 right-1 flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={(event) => void handleCopyDraftImage(event, image)}
+                aria-label="Copiar foto"
+                title="Copiar foto"
+                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white transition-colors duration-150 hover:bg-[var(--vn-accent)] hover:text-[var(--vn-accent-ink)]"
+              >
+                {copiedImageId === image.id ? (
+                  <CheckIcon className="h-3 w-3" />
+                ) : (
+                  <CopyIcon className="h-3 w-3" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={(event) => void handleCutDraftImage(event, image)}
+                aria-label="Recortar foto"
+                title="Recortar foto"
+                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white transition-colors duration-150 hover:bg-[var(--vn-accent)] hover:text-[var(--vn-accent-ink)]"
+              >
+                <ScissorsIcon className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onRemoveDraftImage(image.id);
+                }}
+                aria-label="Remover foto do rascunho"
+                title="Remover foto"
+                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white transition-colors duration-150 hover:bg-[#E05252]"
+              >
+                <CloseIcon className="h-3 w-3" />
+              </button>
+            </div>
           </div>
         ))}
       </div>
