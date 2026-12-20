@@ -7,6 +7,7 @@ import {
   SearchIcon,
   SettingsIcon,
 } from './Icons';
+import { FullscreenButton } from './FullscreenButton';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export type ActiveTabId = 'principal' | string;
@@ -288,210 +289,83 @@ export function ChromeTabBar({
       data-print-ignore="true"
       className="w-full shrink-0 transition-colors duration-150"
     >
-      {/* Linha 1 (topo absoluto): barra de guias estilo navegador em largura total */}
-      <nav
-        aria-label="Guias de notas"
+      {/* Linha 1 (topo absoluto): barra de guias travada contra rolagem/salto vertical */}
+      <div
         style={{ backgroundColor: 'var(--vn-tabbar-bg)' }}
-        className="vn-no-scrollbar flex w-full items-end gap-1 overflow-x-auto px-2 pt-2 sm:px-3"
+        className="relative w-full"
       >
-        <div role="tablist" className="flex items-end gap-1">
-          {/* Guia Principal */}
-          {renamingId === 'principal' ? (
-            <div
-              key="principal-rename"
-              style={{ backgroundColor: 'var(--vn-card)' }}
-              className="relative z-10 flex h-9 shrink-0 items-center rounded-t-[10px] border border-b-0 border-[var(--vn-border-subtle)] px-3"
-            >
-              <span
-                aria-hidden="true"
-                style={{ backgroundColor: 'var(--vn-accent)' }}
-                className="vn-tab-accent-in pointer-events-none absolute top-0 right-2 left-2 h-[2px] rounded-full"
-              />
-              <input
-                ref={renameInputRef}
-                type="text"
-                maxLength={40}
-                value={renameDraft}
-                onChange={(event) => setRenameDraft(event.target.value)}
-                onBlur={handleSubmitRename}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    handleSubmitRename();
-                  } else if (event.key === 'Escape') {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    handleCancelRename();
-                  }
-                }}
-                aria-label={`Renomear guia ${principalName}`}
-                className="w-36 rounded bg-[var(--vn-bg)] px-2 py-0.5 text-[13px] font-semibold text-[var(--vn-text)] focus:outline-none focus:ring-1 focus:ring-[var(--vn-accent)]"
-              />
-            </div>
-          ) : (
-            <div
-              key="principal-row"
-              onDragOver={(event) => handleTabDragOver(event, 'principal')}
-              onDragLeave={() => handleTabDragLeave('principal')}
-              onDrop={(event) => handleTabDrop(event, undefined)}
-              style={
-                isPrincipalActive
-                  ? { backgroundColor: 'var(--vn-card)' }
-                  : isPrincipalHovered
-                    ? { backgroundColor: 'var(--vn-accent-soft)' }
-                    : undefined
-              }
-              className={`group relative flex h-9 shrink-0 items-center gap-1 rounded-t-[10px] border border-b-0 px-3.5 transition-[transform,background-color,color,border-color] duration-150 ease-out whitespace-nowrap ${
-                isPrincipalActive
-                  ? 'z-10 border-[var(--vn-border-subtle)] text-[var(--vn-text)]'
-                  : isPrincipalHovered
-                    ? 'border-[var(--vn-accent)] text-[var(--vn-text)]'
-                    : 'mb-[1px] border-transparent text-[var(--vn-muted)] hover:-translate-y-[1px] hover:bg-[var(--vn-card)]/55 hover:text-[var(--vn-text)]'
-              }`}
-            >
-              {(isPrincipalActive || isPrincipalHovered) && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute right-0 bottom-0 left-0 z-0 h-px bg-[var(--vn-border-subtle)]"
+        />
+        <nav
+          aria-label="Guias de notas"
+          className="vn-no-scrollbar relative z-10 flex h-[44px] w-full items-end gap-1 overflow-x-auto overflow-y-hidden px-2 pt-2 sm:px-3"
+        >
+          <div role="tablist" className="flex h-full items-end gap-1">
+            {/* Guia Principal */}
+            {renamingId === 'principal' ? (
+              <div
+                key="principal-rename"
+                style={{ backgroundColor: 'var(--vn-card)' }}
+                className="relative z-10 flex h-9 shrink-0 items-center rounded-t-[10px] border border-b-0 border-[var(--vn-border-subtle)] px-3"
+              >
                 <span
                   aria-hidden="true"
                   style={{ backgroundColor: 'var(--vn-accent)' }}
                   className="vn-tab-accent-in pointer-events-none absolute top-0 right-2 left-2 h-[2px] rounded-full"
                 />
-              )}
-              {!isPrincipalActive && !isPrincipalHovered && (
-                <span
-                  aria-hidden="true"
-                  style={{ backgroundColor: 'var(--vn-muted)' }}
-                  className="pointer-events-none absolute top-0 right-3 left-3 h-[2px] origin-center scale-x-0 rounded-full opacity-0 transition-[transform,opacity] duration-150 ease-out group-hover:scale-x-100 group-hover:opacity-45"
+                <input
+                  ref={renameInputRef}
+                  type="text"
+                  maxLength={40}
+                  value={renameDraft}
+                  onChange={(event) => setRenameDraft(event.target.value)}
+                  onBlur={handleSubmitRename}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      handleSubmitRename();
+                    } else if (event.key === 'Escape') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      handleCancelRename();
+                    }
+                  }}
+                  aria-label={`Renomear guia ${principalName}`}
+                  className="w-36 rounded bg-[var(--vn-bg)] px-2 py-0.5 text-[13px] font-semibold text-[var(--vn-text)] focus:outline-none focus:ring-1 focus:ring-[var(--vn-accent)]"
                 />
-              )}
-              <button
-                type="button"
-                role="tab"
-                aria-selected={isPrincipalActive}
-                onClick={() => onSelectTab('principal')}
-                onDoubleClick={() =>
-                  handleStartRename('principal', principalName)
-                }
-                title="Duplo clique para renomear"
-                className="flex cursor-pointer items-center gap-2 py-1 text-[13px] transition-colors duration-150"
-              >
-                <span
-                  className={
-                    isPrincipalActive ? 'font-semibold' : 'font-medium'
-                  }
-                >
-                  {principalName}
-                </span>
-                <span className="text-[11px] font-normal text-[var(--vn-muted)] tabular-nums">
-                  {principalCount}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  handleStartRename('principal', principalName);
-                }}
-                aria-label={`Renomear ${principalName}`}
-                title="Renomear guia"
-                className="pointer-events-none flex h-5 w-5 scale-75 items-center justify-center rounded text-[var(--vn-muted)] opacity-0 transition-[opacity,transform,background-color,color] duration-150 ease-out hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] group-hover:pointer-events-auto group-hover:scale-100 group-hover:opacity-100 focus:pointer-events-auto focus:scale-100 focus:opacity-100"
-              >
-                <PencilIcon className="h-3 w-3" />
-              </button>
-            </div>
-          )}
-
-          {/* Guias criadas pelo usuário */}
-          {tabs.map((tab) => {
-            const isSelected = activeTabId === tab.id;
-            const isHovered = dragHoverTarget === tab.id;
-            const count = tabCounts[tab.id] ?? 0;
-            const isEntering = Boolean(enteringTabIds[tab.id]);
-            const isClosing = Boolean(closingTabIds[tab.id]);
-            const tabMotionClass = isClosing
-              ? 'vn-tab-exit'
-              : isEntering
-                ? 'vn-tab-enter'
-                : '';
-
-            if (renamingId === tab.id) {
-              return (
-                <div
-                  key={`${tab.id}-rename`}
-                  style={{ backgroundColor: 'var(--vn-card)' }}
-                  className={`relative z-10 flex h-9 shrink-0 items-center gap-1 rounded-t-[10px] border border-b-0 border-[var(--vn-border-subtle)] px-2.5 ${tabMotionClass}`}
-                >
-                  <span
-                    aria-hidden="true"
-                    style={{ backgroundColor: 'var(--vn-accent)' }}
-                    className="vn-tab-accent-in pointer-events-none absolute top-0 right-2 left-2 h-[2px] rounded-full"
-                  />
-                  <input
-                    ref={renameInputRef}
-                    type="text"
-                    maxLength={40}
-                    value={renameDraft}
-                    onChange={(event) => setRenameDraft(event.target.value)}
-                    onBlur={handleSubmitRename}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        handleSubmitRename();
-                      } else if (event.key === 'Escape') {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        handleCancelRename();
-                      }
-                    }}
-                    aria-label={`Renomear guia ${tab.name}`}
-                    className="w-36 rounded bg-[var(--vn-bg)] px-2 py-0.5 text-[13px] font-semibold text-[var(--vn-text)] focus:outline-none focus:ring-1 focus:ring-[var(--vn-accent)]"
-                  />
-                  <button
-                    type="button"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={(event) => handleRequestCloseTab(event, tab, count)}
-                    aria-label={`Excluir guia ${tab.name}`}
-                    title="Excluir guia"
-                    className="flex h-5 w-5 items-center justify-center rounded text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[#3A1E20] hover:text-[#F48A8A]"
-                  >
-                    <CloseIcon className="h-3 w-3" />
-                  </button>
-                </div>
-              );
-            }
-
-            return (
+              </div>
+            ) : (
               <div
-                key={tab.id}
-                onDragOver={(event) => handleTabDragOver(event, tab.id)}
-                onDragLeave={() => handleTabDragLeave(tab.id)}
-                onDrop={(event) => handleTabDrop(event, tab.id)}
+                key="principal-row"
+                onDragOver={(event) => handleTabDragOver(event, 'principal')}
+                onDragLeave={() => handleTabDragLeave('principal')}
+                onDrop={(event) => handleTabDrop(event, undefined)}
                 style={
-                  isSelected
+                  isPrincipalActive
                     ? { backgroundColor: 'var(--vn-card)' }
-                    : isHovered
+                    : isPrincipalHovered
                       ? { backgroundColor: 'var(--vn-accent-soft)' }
                       : undefined
                 }
-                className={`group relative flex h-9 shrink-0 items-center gap-1 rounded-t-[10px] border border-b-0 pl-3.5 pr-2 transition-[transform,background-color,color,border-color] duration-150 ease-out whitespace-nowrap ${tabMotionClass} ${
-                  isSelected
+                className={`group relative flex h-9 shrink-0 items-center gap-1 rounded-t-[10px] border border-b-0 px-3.5 transition-[background-color,color,border-color] duration-150 ease-out whitespace-nowrap ${
+                  isPrincipalActive
                     ? 'z-10 border-[var(--vn-border-subtle)] text-[var(--vn-text)]'
-                    : isHovered
-                      ? 'border-[var(--vn-accent)] text-[var(--vn-text)]'
-                      : 'mb-[1px] border-transparent text-[var(--vn-muted)] hover:-translate-y-[1px] hover:bg-[var(--vn-card)]/55 hover:text-[var(--vn-text)]'
+                    : isPrincipalHovered
+                      ? 'z-10 border-[var(--vn-accent)] text-[var(--vn-text)]'
+                      : 'border-transparent text-[var(--vn-muted)] hover:bg-[var(--vn-card)]/55 hover:text-[var(--vn-text)]'
                 }`}
               >
-                {(isSelected || isHovered) && (
+                {(isPrincipalActive || isPrincipalHovered) && (
                   <span
                     aria-hidden="true"
                     style={{ backgroundColor: 'var(--vn-accent)' }}
                     className="vn-tab-accent-in pointer-events-none absolute top-0 right-2 left-2 h-[2px] rounded-full"
                   />
                 )}
-                {!isSelected && !isHovered && (
+                {!isPrincipalActive && !isPrincipalHovered && (
                   <span
                     aria-hidden="true"
                     style={{ backgroundColor: 'var(--vn-muted)' }}
@@ -501,74 +375,209 @@ export function ChromeTabBar({
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={isSelected}
-                  onClick={() => onSelectTab(tab.id)}
-                  onDoubleClick={() => handleStartRename(tab.id, tab.name)}
+                  aria-selected={isPrincipalActive}
+                  onClick={() => onSelectTab('principal')}
+                  onDoubleClick={() =>
+                    handleStartRename('principal', principalName)
+                  }
                   title="Duplo clique para renomear"
                   className="flex cursor-pointer items-center gap-2 py-1 text-[13px] transition-colors duration-150"
                 >
                   <span
-                    style={{ maxWidth: `${Math.max(140, appearance.tabMaxWidth)}px` }}
-                    className={`truncate ${isSelected ? 'font-semibold' : 'font-medium'}`}
+                    className={
+                      isPrincipalActive ? 'font-semibold' : 'font-medium'
+                    }
                   >
-                    {tab.name}
+                    {principalName}
                   </span>
                   <span className="text-[11px] font-normal text-[var(--vn-muted)] tabular-nums">
-                    {count}
+                    {principalCount}
                   </span>
                 </button>
 
-                <div className="flex items-center gap-0.5 pl-0.5">
-                  <button
-                    type="button"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      handleStartRename(tab.id, tab.name);
-                    }}
-                    aria-label={`Renomear guia ${tab.name}`}
-                    title="Renomear guia"
-                    className="pointer-events-none flex h-5 w-5 scale-75 items-center justify-center rounded text-[var(--vn-muted)] opacity-0 transition-[opacity,transform,background-color,color] duration-150 ease-out hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] group-hover:pointer-events-auto group-hover:scale-100 group-hover:opacity-100 focus:pointer-events-auto focus:scale-100 focus:opacity-100"
-                  >
-                    <PencilIcon className="h-3 w-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={(event) => handleRequestCloseTab(event, tab, count)}
-                    aria-label={`Excluir guia ${tab.name}`}
-                    title="Excluir guia"
-                    className={`flex h-5 w-5 items-center justify-center rounded text-[var(--vn-muted)] transition-[opacity,transform,background-color,color] duration-150 ease-out hover:bg-[#3A1E20] hover:text-[#F48A8A] ${
-                      isSelected
-                        ? 'opacity-70 hover:scale-105 hover:opacity-100'
-                        : 'pointer-events-none scale-75 opacity-0 group-hover:pointer-events-auto group-hover:scale-100 group-hover:opacity-100 focus:pointer-events-auto focus:scale-100 focus:opacity-100'
-                    }`}
-                  >
-                    <CloseIcon className="h-3 w-3" />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    handleStartRename('principal', principalName);
+                  }}
+                  aria-label={`Renomear ${principalName}`}
+                  title="Renomear guia"
+                  className="pointer-events-none flex h-5 w-5 scale-75 items-center justify-center rounded text-[var(--vn-muted)] opacity-0 transition-[opacity,transform,background-color,color] duration-150 ease-out hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] group-hover:pointer-events-auto group-hover:scale-100 group-hover:opacity-100 focus:pointer-events-auto focus:scale-100 focus:opacity-100"
+                >
+                  <PencilIcon className="h-3 w-3" />
+                </button>
               </div>
-            );
-          })}
-        </div>
+            )}
 
-        {/* Botão "+" estilo navegador logo após a última guia */}
-        <button
-          type="button"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={handleCreateTabClick}
-          aria-label="Nova guia de notas"
-          title="Nova guia"
-          className="mb-1 ml-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--vn-muted)] transition-[transform,background-color,color] duration-150 ease-out hover:scale-110 hover:bg-[var(--vn-card)] hover:text-[var(--vn-accent)] active:scale-95"
-        >
-          <PlusIcon className="h-4 w-4" />
-        </button>
-      </nav>
+            {/* Guias criadas pelo usuário */}
+            {tabs.map((tab) => {
+              const isSelected = activeTabId === tab.id;
+              const isHovered = dragHoverTarget === tab.id;
+              const count = tabCounts[tab.id] ?? 0;
+              const isEntering = Boolean(enteringTabIds[tab.id]);
+              const isClosing = Boolean(closingTabIds[tab.id]);
+              const tabMotionClass = isClosing
+                ? 'vn-tab-exit'
+                : isEntering
+                  ? 'vn-tab-enter'
+                  : '';
+
+              if (renamingId === tab.id) {
+                return (
+                  <div
+                    key={`${tab.id}-rename`}
+                    style={{ backgroundColor: 'var(--vn-card)' }}
+                    className={`relative z-10 flex h-9 shrink-0 items-center gap-1 rounded-t-[10px] border border-b-0 border-[var(--vn-border-subtle)] px-2.5 ${tabMotionClass}`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      style={{ backgroundColor: 'var(--vn-accent)' }}
+                      className="vn-tab-accent-in pointer-events-none absolute top-0 right-2 left-2 h-[2px] rounded-full"
+                    />
+                    <input
+                      ref={renameInputRef}
+                      type="text"
+                      maxLength={40}
+                      value={renameDraft}
+                      onChange={(event) => setRenameDraft(event.target.value)}
+                      onBlur={handleSubmitRename}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          handleSubmitRename();
+                        } else if (event.key === 'Escape') {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          handleCancelRename();
+                        }
+                      }}
+                      aria-label={`Renomear guia ${tab.name}`}
+                      className="w-36 rounded bg-[var(--vn-bg)] px-2 py-0.5 text-[13px] font-semibold text-[var(--vn-text)] focus:outline-none focus:ring-1 focus:ring-[var(--vn-accent)]"
+                    />
+                    <button
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={(event) => handleRequestCloseTab(event, tab, count)}
+                      aria-label={`Excluir guia ${tab.name}`}
+                      title="Excluir guia"
+                      className="flex h-5 w-5 items-center justify-center rounded text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[#3A1E20] hover:text-[#F48A8A]"
+                    >
+                      <CloseIcon className="h-3 w-3" />
+                    </button>
+                  </div>
+                );
+              }
+
+              return (
+                <div
+                  key={tab.id}
+                  onDragOver={(event) => handleTabDragOver(event, tab.id)}
+                  onDragLeave={() => handleTabDragLeave(tab.id)}
+                  onDrop={(event) => handleTabDrop(event, tab.id)}
+                  style={
+                    isSelected
+                      ? { backgroundColor: 'var(--vn-card)' }
+                      : isHovered
+                        ? { backgroundColor: 'var(--vn-accent-soft)' }
+                        : undefined
+                  }
+                  className={`group relative flex h-9 shrink-0 items-center gap-1 rounded-t-[10px] border border-b-0 pl-3.5 pr-2 transition-[background-color,color,border-color] duration-150 ease-out whitespace-nowrap ${tabMotionClass} ${
+                    isSelected
+                      ? 'z-10 border-[var(--vn-border-subtle)] text-[var(--vn-text)]'
+                      : isHovered
+                        ? 'z-10 border-[var(--vn-accent)] text-[var(--vn-text)]'
+                        : 'border-transparent text-[var(--vn-muted)] hover:bg-[var(--vn-card)]/55 hover:text-[var(--vn-text)]'
+                  }`}
+                >
+                  {(isSelected || isHovered) && (
+                    <span
+                      aria-hidden="true"
+                      style={{ backgroundColor: 'var(--vn-accent)' }}
+                      className="vn-tab-accent-in pointer-events-none absolute top-0 right-2 left-2 h-[2px] rounded-full"
+                    />
+                  )}
+                  {!isSelected && !isHovered && (
+                    <span
+                      aria-hidden="true"
+                      style={{ backgroundColor: 'var(--vn-muted)' }}
+                      className="pointer-events-none absolute top-0 right-3 left-3 h-[2px] origin-center scale-x-0 rounded-full opacity-0 transition-[transform,opacity] duration-150 ease-out group-hover:scale-x-100 group-hover:opacity-45"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => onSelectTab(tab.id)}
+                    onDoubleClick={() => handleStartRename(tab.id, tab.name)}
+                    title="Duplo clique para renomear"
+                    className="flex cursor-pointer items-center gap-2 py-1 text-[13px] transition-colors duration-150"
+                  >
+                    <span
+                      style={{ maxWidth: `${Math.max(140, appearance.tabMaxWidth)}px` }}
+                      className={`truncate ${isSelected ? 'font-semibold' : 'font-medium'}`}
+                    >
+                      {tab.name}
+                    </span>
+                    <span className="text-[11px] font-normal text-[var(--vn-muted)] tabular-nums">
+                      {count}
+                    </span>
+                  </button>
+
+                  <div className="flex items-center gap-0.5 pl-0.5">
+                    <button
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        handleStartRename(tab.id, tab.name);
+                      }}
+                      aria-label={`Renomear guia ${tab.name}`}
+                      title="Renomear guia"
+                      className="pointer-events-none flex h-5 w-5 scale-75 items-center justify-center rounded text-[var(--vn-muted)] opacity-0 transition-[opacity,transform,background-color,color] duration-150 ease-out hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] group-hover:pointer-events-auto group-hover:scale-100 group-hover:opacity-100 focus:pointer-events-auto focus:scale-100 focus:opacity-100"
+                    >
+                      <PencilIcon className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={(event) => handleRequestCloseTab(event, tab, count)}
+                      aria-label={`Excluir guia ${tab.name}`}
+                      title="Excluir guia"
+                      className={`flex h-5 w-5 items-center justify-center rounded text-[var(--vn-muted)] transition-[opacity,transform,background-color,color] duration-150 ease-out hover:bg-[#3A1E20] hover:text-[#F48A8A] ${
+                        isSelected
+                          ? 'opacity-70 hover:scale-105 hover:opacity-100'
+                          : 'pointer-events-none scale-75 opacity-0 group-hover:pointer-events-auto group-hover:scale-100 group-hover:opacity-100 focus:pointer-events-auto focus:scale-100 focus:opacity-100'
+                      }`}
+                    >
+                      <CloseIcon className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Botão "+" estilo navegador logo após a última guia */}
+          <button
+            type="button"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={handleCreateTabClick}
+            aria-label="Nova guia de notas"
+            title="Nova guia"
+            className="mb-1 ml-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--vn-muted)] transition-[transform,background-color,color] duration-150 ease-out hover:scale-110 hover:bg-[var(--vn-card)] hover:text-[var(--vn-accent)] active:scale-95"
+          >
+            <PlusIcon className="h-4 w-4" />
+          </button>
+        </nav>
+      </div>
 
       {/* Linha 2: barra de ferramentas / busca conectada à guia ativa */}
       <div
         style={{ backgroundColor: 'var(--vn-card)' }}
-        className="relative -mt-[1px] flex w-full items-center justify-between gap-3 border-t border-b border-[var(--vn-border-subtle)] px-4 py-2 sm:gap-5 sm:px-6"
+        className="relative flex w-full items-center justify-between gap-3 border-b border-[var(--vn-border-subtle)] px-4 py-2 sm:gap-5 sm:px-6"
       >
         <span className="shrink-0 text-[15px] font-semibold tracking-tight text-[var(--vn-text)] whitespace-nowrap">
           VozNota
@@ -605,6 +614,7 @@ export function ChromeTabBar({
 
         <div className="flex shrink-0 items-center gap-2">
           <PWAInstallButton heightPx={searchHeight} radiusPx={8} />
+          <FullscreenButton heightPx={searchHeight} />
           <button
             type="button"
             onClick={onOpenSettings}
