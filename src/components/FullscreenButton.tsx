@@ -130,9 +130,9 @@ export function FullscreenButton({
       aria-label="Entrar em tela cheia"
       title="Tela cheia"
       style={{ height: `${heightPx}px` }}
-      className="inline-flex min-w-[38px] shrink-0 cursor-pointer touch-manipulation items-center justify-center gap-2 rounded-lg border border-[var(--vn-border-subtle)] bg-[var(--vn-bg)] px-2.5 text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:text-[var(--vn-text)] sm:px-3 whitespace-nowrap"
+      className="inline-flex min-w-[38px] shrink-0 cursor-pointer touch-manipulation items-center justify-center gap-1.5 rounded-lg bg-transparent px-2.5 text-[13px] font-medium text-[var(--vn-muted)] transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] sm:px-3 whitespace-nowrap"
     >
-      <MaximizeIcon className="h-4 w-4" />
+      <MaximizeIcon className="h-4 w-4 shrink-0" />
       <span className="hidden sm:inline">Tela cheia</span>
     </button>
   );

@@ -28,13 +28,12 @@ export function PWAInstallButton({
         style={{
           height: `${heightPx}px`,
           borderRadius: `${radiusPx}px`,
-          borderColor: 'var(--vn-accent)',
           backgroundColor: 'var(--vn-accent-soft)',
           color: 'var(--vn-accent)',
         }}
-        className="inline-flex shrink-0 items-center gap-1.5 border px-3 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 whitespace-nowrap"
+        className="inline-flex min-w-[38px] shrink-0 cursor-pointer items-center justify-center gap-1.5 px-2.5 text-[13px] font-semibold transition-[opacity,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-85 sm:px-3 whitespace-nowrap"
       >
-        <DownloadIcon className="h-4 w-4" />
+        <DownloadIcon className="h-4 w-4 shrink-0" />
         <span className="hidden sm:inline">Instalar</span>
       </button>
     );
@@ -51,11 +50,10 @@ export function PWAInstallButton({
           style={{
             height: `${heightPx}px`,
             borderRadius: `${radiusPx}px`,
-            backgroundColor: 'var(--vn-input-bg)',
           }}
-          className="inline-flex shrink-0 items-center gap-1.5 border border-[var(--vn-border)] px-3 text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:text-[var(--vn-text)] whitespace-nowrap"
+          className="inline-flex min-w-[38px] shrink-0 cursor-pointer items-center justify-center gap-1.5 bg-transparent px-2.5 text-[13px] font-medium text-[var(--vn-muted)] transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] sm:px-3 whitespace-nowrap"
         >
-          <DownloadIcon className="h-4 w-4" />
+          <DownloadIcon className="h-4 w-4 shrink-0" />
           <span className="hidden sm:inline">Instalar</span>
         </button>
 

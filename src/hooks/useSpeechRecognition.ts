@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SpeechLanguage } from '../types/note';
+import { formatSpeechText, joinSpeechSegments } from '../utils/speechFormat';
 
 // Tipagens locais para compatibilidade com Chrome/Brave/Edge sem depender de lib externa
 interface SpeechRecognitionAlternativeLike {
@@ -60,14 +61,6 @@ function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
   }
   const win = window as WindowWithSpeech;
   return win.SpeechRecognition || win.webkitSpeechRecognition || null;
-}
-
-function joinSegments(first: string, second: string): string {
-  const a = first.trim();
-  const b = second.trim();
-  if (!a) return b;
-  if (!b) return a;
-  return `${a} ${b}`;
 }
 
 export interface UseSpeechRecognitionOptions {
@@ -196,8 +189,8 @@ export function useSpeechRecognition({
   }, []);
 
   const deleteLastWord = useCallback((): boolean => {
-    const full = joinSegments(
-      joinSegments(committedRef.current, sessionFinalRef.current),
+    const full = joinSpeechSegments(
+      joinSpeechSegments(committedRef.current, sessionFinalRef.current),
       interimRef.current,
     );
     if (!full) {
@@ -334,7 +327,7 @@ export function useSpeechRecognition({
           sessionFinalByIndexRef.current.set(i, transcript.trim());
           finalUpdated = true;
         } else {
-          nextInterim = joinSegments(nextInterim, transcript);
+          nextInterim = joinSpeechSegments(nextInterim, transcript);
         }
       }
 
@@ -417,9 +410,9 @@ export function useSpeechRecognition({
     recognition.onend = () => {
       // Consolida o trecho final da sessão atual dentro de committedText
       if (sessionFinalRef.current.trim()) {
-        committedRef.current = joinSegments(
-          committedRef.current,
-          sessionFinalRef.current,
+        committedRef.current = formatSpeechText(
+          joinSpeechSegments(committedRef.current, sessionFinalRef.current),
+          languageRef.current,
         );
         sessionFinalRef.current = '';
       }
@@ -535,10 +528,13 @@ export function useSpeechRecognition({
       return;
     }
 
-    // Consolida tudo o que foi falado antes de pausar
-    const consolidatedBeforePause = joinSegments(
-      joinSegments(committedRef.current, sessionFinalRef.current),
-      interimRef.current,
+    // Consolida e formata tudo o que foi falado antes de pausar
+    const consolidatedBeforePause = formatSpeechText(
+      joinSpeechSegments(
+        joinSpeechSegments(committedRef.current, sessionFinalRef.current),
+        interimRef.current,
+      ),
+      languageRef.current,
     );
     committedRef.current = consolidatedBeforePause;
     sessionFinalRef.current = '';
@@ -602,10 +598,13 @@ export function useSpeechRecognition({
     }
     const durationSec = totalMs > 0 ? Math.max(1, Math.round(totalMs / 1000)) : 0;
 
-    // Consolida tudo o que foi capturado antes de encerrar
-    const consolidated = joinSegments(
-      joinSegments(committedRef.current, sessionFinalRef.current),
-      interimRef.current,
+    // Consolida e formata tudo o que foi capturado antes de encerrar
+    const consolidated = formatSpeechText(
+      joinSpeechSegments(
+        joinSpeechSegments(committedRef.current, sessionFinalRef.current),
+        interimRef.current,
+      ),
+      languageRef.current,
     );
 
     stopInternal(false);
@@ -626,7 +625,26 @@ export function useSpeechRecognition({
     };
   }, [stopInternal]);
 
-  const finalText = joinSegments(committedText, sessionFinalText);
+  const finalText = formatSpeechText(
+    joinSpeechSegments(committedText, sessionFinalText),
+    language,
+  );
+  const formattedInterimText = (() => {
+    if (!interimText) {
+      return '';
+    }
+    if (!finalText) {
+      return formatSpeechText(interimText, language);
+    }
+    const combined = formatSpeechText(
+      joinSpeechSegments(finalText, interimText),
+      language,
+    );
+    if (combined.startsWith(finalText)) {
+      return combined.slice(finalText.length).replace(/^[ \t]+/, '');
+    }
+    return formatSpeechText(interimText, language);
+  })();
 
   return {
     isSupported,
@@ -634,7 +652,7 @@ export function useSpeechRecognition({
     isPaused,
     committedText,
     sessionFinalText,
-    interimText,
+    interimText: formattedInterimText,
     finalText,
     startedAt,
     start,

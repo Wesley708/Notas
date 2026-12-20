@@ -133,27 +133,27 @@
 }
 
 .vn-animate-fade-up {
-  animation: vn-fade-up 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: vn-fade-up 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .vn-animate-modal-in {
-  animation: vn-modal-in 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: vn-modal-in 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .vn-tab-enter {
   transform-origin: bottom center;
-  animation: vn-tab-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: vn-tab-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .vn-tab-exit {
   transform-origin: bottom center;
   pointer-events: none;
-  animation: vn-tab-exit 160ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: vn-tab-exit 150ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
 .vn-tab-accent-in {
   transform-origin: center;
-  animation: vn-tab-accent-in 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: vn-tab-accent-in 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

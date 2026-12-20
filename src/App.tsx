@@ -1859,11 +1859,11 @@ export default function App() {
           )}
         </div>
 
-        {/* Barra fixa inferior de criação e gravação em largura total */}
+        {/* Barra fixa inferior estilo WhatsApp */}
         <footer
           data-print-ignore="true"
-          style={{ backgroundColor: 'var(--vn-tabbar-bg)' }}
-          className="w-full shrink-0 border-t border-[var(--vn-border-subtle)]"
+          style={{ backgroundColor: 'var(--vn-bg)' }}
+          className="w-full shrink-0"
         >
           <QuickCaptureDock
             appearance={store.settings.appearance}
