@@ -24,7 +24,9 @@ import {
   MicIcon,
   PinFilledIcon,
   PinOutlineIcon,
+  StopSquareIcon,
   TrashIcon,
+  VolumeIcon,
 } from './Icons';
 
 interface NoteCardProps {
@@ -36,12 +38,14 @@ interface NoteCardProps {
   appearance?: AppearanceSettings;
   isDragged?: boolean;
   dropPosition?: 'before' | 'after' | null;
+  isSpeaking?: boolean;
   onSaveEdit: (id: string, text: string, images?: NoteImage[]) => void;
   onTogglePin: (id: string) => void;
   onDelete: (id: string) => void;
   onTagClick: (tag: string) => void;
   onPreviewImage: (image: NoteImage) => void;
   onMoveToFolder?: (noteId: string, folderId: string | undefined) => void;
+  onToggleSpeak?: (id: string, text: string) => void;
   onCopyError?: (message: string) => void;
   onDragStartNote?: (id: string) => void;
   onDragEndNote?: () => void;
@@ -112,12 +116,14 @@ export function NoteCard({
   appearance = DEFAULT_APPEARANCE,
   isDragged = false,
   dropPosition = null,
+  isSpeaking = false,
   onSaveEdit,
   onTogglePin,
   onDelete,
   onTagClick,
   onPreviewImage,
   onMoveToFolder,
+  onToggleSpeak,
   onCopyError,
   onDragStartNote,
   onDragEndNote,
@@ -836,6 +842,45 @@ export function NoteCard({
                 </div>
               )}
             </div>
+          )}
+
+          {onToggleSpeak && (
+            <button
+              type="button"
+              onClick={() => onToggleSpeak(note.id, draftText)}
+              aria-pressed={isSpeaking}
+              aria-label={
+                isSpeaking
+                  ? 'Parar leitura em voz alta'
+                  : 'Ouvir nota em voz alta'
+              }
+              title={
+                isSpeaking
+                  ? 'Parar leitura'
+                  : draftText.trim()
+                    ? 'Ouvir nota em voz alta'
+                    : 'Sem texto para ler'
+              }
+              style={
+                isSpeaking
+                  ? {
+                      backgroundColor: 'var(--vn-accent-soft)',
+                      color: 'var(--vn-accent)',
+                    }
+                  : undefined
+              }
+              className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors duration-150 ${
+                isSpeaking
+                  ? ''
+                  : 'text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
+              }`}
+            >
+              {isSpeaking ? (
+                <StopSquareIcon className="h-3.5 w-3.5" />
+              ) : (
+                <VolumeIcon className="h-4 w-4" />
+              )}
+            </button>
           )}
 
           <button

@@ -37,6 +37,7 @@ interface SettingsModalProps {
   onClose: () => void;
   onChangeLanguage: (language: SpeechLanguage) => void;
   onToggleSoundFeedback: () => void;
+  onChangeSpeechRate: (rate: number) => void;
   onChangeAppearance: (patch: Partial<AppearanceSettings>) => void;
   onResetAppearance: () => void;
   onImportNotes: (notes: Note[], folders?: NoteFolder[]) => number;
@@ -60,6 +61,7 @@ export function SettingsModal({
   onClose,
   onChangeLanguage,
   onToggleSoundFeedback,
+  onChangeSpeechRate,
   onChangeAppearance,
   onResetAppearance,
   onImportNotes,
@@ -1765,6 +1767,39 @@ export function SettingsModal({
                   }`}
                 />
               </button>
+            </div>
+
+            {/* 2b. Velocidade da leitura em voz alta */}
+            <div>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label
+                  htmlFor="voznota-speechrate-range"
+                  className="text-sm font-medium text-[var(--vn-text)]"
+                >
+                  Velocidade da leitura em voz alta
+                </label>
+                <span className="text-xs font-medium text-[var(--vn-muted)] tabular-nums">
+                  {settings.speechRate.toFixed(2).replace(/\.?0+$/, '')}×
+                </span>
+              </div>
+              <input
+                id="voznota-speechrate-range"
+                type="range"
+                min={0.75}
+                max={1.75}
+                step={0.05}
+                value={settings.speechRate}
+                onChange={(event) =>
+                  onChangeSpeechRate(Number(event.target.value))
+                }
+                style={{ accentColor: appearance.accentColor }}
+                className="h-1.5 w-full cursor-pointer"
+              />
+              <div className="mt-1 flex justify-between text-[11px] text-[var(--vn-muted)]">
+                <span>Mais devagar</span>
+                <span>Normal (1×)</span>
+                <span>Mais rápido</span>
+              </div>
             </div>
 
             {/* 3. Backup e exportação */}

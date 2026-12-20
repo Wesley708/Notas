@@ -21,6 +21,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { UndoDeleteToast } from './components/UndoDeleteToast';
 import { useAudioVisualizer } from './hooks/useAudioVisualizer';
 import { useSpeechRecognition } from './hooks/useSpeechRecognition';
+import { useSpeechSynthesis } from './hooks/useSpeechSynthesis';
 import {
   AppearanceSettings,
   DEFAULT_APPEARANCE,
@@ -37,6 +38,7 @@ import {
   processImageFile,
   readClipboardContent,
 } from './utils/images';
+import { tryCaptureDualMonitors } from './utils/desktopBridge';
 import {
   blobToScreenFrame,
   captureAppViewport,
@@ -125,6 +127,12 @@ export default function App() {
 
   const speech = useSpeechRecognition({
     language: store.settings.language,
+    onNotice: showNotice,
+  });
+
+  const speechSynth = useSpeechSynthesis({
+    language: store.settings.language,
+    rate: store.settings.speechRate,
     onNotice: showNotice,
   });
 
@@ -325,6 +333,9 @@ export default function App() {
 
   const handleDeleteNote = useCallback(
     (id: string) => {
+      if (speechSynth.speakingNoteId === id) {
+        speechSynth.stopSpeaking();
+      }
       // Se já houver outra exclusão pendente, confirma a anterior definitivamente primeiro
       if (pendingDeleteTimerRef.current !== null) {
         window.clearTimeout(pendingDeleteTimerRef.current);
@@ -344,7 +355,7 @@ export default function App() {
         commitDeleteNote(id);
       }, 5000);
     },
-    [commitDeleteNote],
+    [commitDeleteNote, speechSynth],
   );
 
   const handleUndoDelete = useCallback(() => {
@@ -507,6 +518,7 @@ export default function App() {
   );
 
   const handleDeleteAllNotes = useCallback(() => {
+    speechSynth.stopSpeaking();
     if (pendingDeleteTimerRef.current !== null) {
       window.clearTimeout(pendingDeleteTimerRef.current);
       pendingDeleteTimerRef.current = null;
@@ -519,7 +531,7 @@ export default function App() {
       notes: [],
     }));
     playFeedbackSound('cancel', store.settings.soundFeedback);
-  }, [store.settings.soundFeedback]);
+  }, [speechSynth, store.settings.soundFeedback]);
 
   const hasActiveFilters = searchQuery.trim().length > 0 || activeTag !== null;
 
@@ -928,13 +940,65 @@ export default function App() {
     ],
   );
 
-  const handleStartScreenshot = useCallback(() => {
+  const handleStartScreenshot = useCallback(async () => {
     setContextMenu(null);
     if (isCapturingScreen || printCapture !== null) {
       return;
     }
-    setIsHtmlCaptureOpen((open) => !open);
-  }, [isCapturingScreen, printCapture]);
+
+    if (isHtmlCaptureOpen) {
+      setIsHtmlCaptureOpen(false);
+      return;
+    }
+
+    setIsCapturingScreen(true);
+    try {
+      const outcome = await tryCaptureDualMonitors(false);
+      if (outcome.status === 'captured') {
+        const now = Date.now();
+        const newNote: Note = {
+          id: createNoteId(),
+          text: '',
+          createdAt: now,
+          updatedAt: now,
+          pinned: false,
+          durationSec: null,
+          images: [outcome.image],
+          ...(currentCreateFolderId
+            ? { folderId: currentCreateFolderId }
+            : {}),
+        };
+        setStore((prev) => ({
+          ...prev,
+          notes: [newNote, ...prev.notes],
+        }));
+        playFeedbackSound('save', store.settings.soundFeedback);
+        showNotice('Print multi-tela salvo como nota!');
+        return;
+      }
+
+      if (outcome.status === 'cancelled') {
+        return;
+      }
+
+      if (outcome.status === 'error') {
+        showNotice(outcome.message);
+        return;
+      }
+
+      // Sem app desktop/agente Python ativo: abre o seletor HTML direto na página
+      setIsHtmlCaptureOpen(true);
+    } finally {
+      setIsCapturingScreen(false);
+    }
+  }, [
+    currentCreateFolderId,
+    isCapturingScreen,
+    isHtmlCaptureOpen,
+    printCapture,
+    showNotice,
+    store.settings.soundFeedback,
+  ]);
 
   const handleSaveScreenshot = useCallback(
     (image: NoteImage, caption: string) => {
@@ -1269,6 +1333,7 @@ export default function App() {
       );
       return false;
     }
+    speechSynth.stopSpeaking();
     setIsEditingVoiceDraft(false);
     const started = speech.start();
     if (started) {
@@ -1280,6 +1345,7 @@ export default function App() {
     isVoiceSessionActive,
     showNotice,
     speech,
+    speechSynth,
     store.settings.soundFeedback,
   ]);
 
@@ -1518,6 +1584,17 @@ export default function App() {
     }));
   };
 
+  const handleChangeSpeechRate = useCallback((speechRate: number) => {
+    const clamped = Math.round(Math.min(2, Math.max(0.5, speechRate)) * 100) / 100;
+    setStore((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        speechRate: clamped,
+      },
+    }));
+  }, []);
+
   const handleChangeAppearance = useCallback(
     (patch: Partial<AppearanceSettings>) => {
       setStore((prev) => ({
@@ -1589,7 +1666,7 @@ export default function App() {
           <button
             type="button"
             role="menuitem"
-            onClick={handleStartScreenshot}
+            onClick={() => void handleStartScreenshot()}
             className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]"
           >
             <ScreenshotIcon className="h-3.5 w-3.5" />
@@ -1801,12 +1878,14 @@ export default function App() {
                   dropPosition={
                     dropTarget?.id === note.id ? dropTarget.position : null
                   }
+                  isSpeaking={speechSynth.speakingNoteId === note.id}
                   onSaveEdit={handleSaveEditNote}
                   onTogglePin={handleTogglePinNote}
                   onDelete={handleDeleteNote}
                   onTagClick={handleTagClick}
                   onPreviewImage={setLightboxImage}
                   onMoveToFolder={handleMoveNoteToFolder}
+                  onToggleSpeak={speechSynth.toggleSpeakNote}
                   onCopyError={showNotice}
                   onDragStartNote={handleDragStartNote}
                   onDragEndNote={handleDragEndNote}
@@ -1956,7 +2035,7 @@ export default function App() {
 
                 <button
                   type="button"
-                  onClick={handleStartScreenshot}
+                  onClick={() => void handleStartScreenshot()}
                   disabled={isCapturingScreen}
                   aria-pressed={isHtmlCaptureOpen}
                   aria-label="Selecionar área da tela para print"
@@ -2065,6 +2144,7 @@ export default function App() {
         onClose={() => setIsSettingsOpen(false)}
         onChangeLanguage={handleChangeLanguage}
         onToggleSoundFeedback={handleToggleSoundFeedback}
+        onChangeSpeechRate={handleChangeSpeechRate}
         onChangeAppearance={handleChangeAppearance}
         onResetAppearance={handleResetAppearance}
         onImportNotes={handleImportNotes}

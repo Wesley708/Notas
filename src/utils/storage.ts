@@ -73,9 +73,16 @@ function sanitizeSettings(raw: unknown): VozNotaSettings {
       ? candidate.soundFeedback
       : DEFAULT_SETTINGS.soundFeedback;
 
+  const rawRate = candidate.speechRate;
+  const speechRate =
+    typeof rawRate === 'number' && Number.isFinite(rawRate)
+      ? Math.round(Math.min(2, Math.max(0.5, rawRate)) * 100) / 100
+      : DEFAULT_SETTINGS.speechRate;
+
   return {
     language,
     soundFeedback,
+    speechRate,
     appearance: sanitizeAppearance(candidate.appearance),
   };
 }

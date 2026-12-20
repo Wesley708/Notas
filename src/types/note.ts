@@ -101,6 +101,7 @@ export interface Note {
 export interface VozNotaSettings {
   language: SpeechLanguage;
   soundFeedback: boolean;
+  speechRate: number;
   appearance: AppearanceSettings;
 }
 
@@ -160,6 +161,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
 export const DEFAULT_SETTINGS: VozNotaSettings = {
   language: 'pt-BR',
   soundFeedback: true,
+  speechRate: 1,
   appearance: DEFAULT_APPEARANCE,
 };
 
