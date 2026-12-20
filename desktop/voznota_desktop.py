@@ -16,13 +16,21 @@ import ctypes
 import http.server
 import io
 import json
+import os
+import shutil
 import socketserver
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
+
+if sys.platform.startswith("linux"):
+    # Evita bloqueio de sandbox do QtWebEngine no Ubuntu 24.04+ (AppArmor)
+    os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 
 try:
     import mss
@@ -51,6 +59,24 @@ BRIDGE_PORT = 47821
 MAX_SAVED_DIMENSION = 1600
 SAVED_JPEG_QUALITY = 88
 MIN_SELECTION_PX = 12
+UI_FONT = (
+    "Segoe UI"
+    if sys.platform == "win32"
+    else ("Ubuntu" if sys.platform.startswith("linux") else "Helvetica")
+)
+
+
+def get_storage_dir() -> Path:
+    """Retorna pasta persistente para manter notas/configurações entre sessões do app desktop."""
+    if sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
+    target = base / "VozNota"
+    target.mkdir(parents=True, exist_ok=True)
+    return target
 
 
 def enable_dpi_awareness() -> None:
@@ -113,11 +139,50 @@ def encode_pil_as_note_image(pil_img: Image.Image) -> dict[str, Any]:
 
 def grab_all_monitors() -> tuple[Image.Image, dict[str, int]]:
     """Captura toda a área virtual combinada de todos os monitores conectados."""
-    with mss.mss() as sct:
-        virtual = dict(sct.monitors[0])
-        raw = sct.grab(virtual)
-        full_img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
-        return full_img, virtual
+    try:
+        with mss.mss() as sct:
+            virtual = dict(sct.monitors[0])
+            raw = sct.grab(virtual)
+            full_img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
+            return full_img, virtual
+    except Exception as mss_exc:
+        if not sys.platform.startswith("linux"):
+            raise mss_exc
+
+        # Fallback para sessões Wayland no Ubuntu (quando XGetImage não está disponível)
+        tmp_fd, tmp_path_str = tempfile.mkstemp(suffix=".png", prefix="voznota_cap_")
+        os.close(tmp_fd)
+        tmp_path = Path(tmp_path_str)
+        try:
+            commands = []
+            if shutil.which("grim"):
+                commands.append(["grim", str(tmp_path)])
+            if shutil.which("gnome-screenshot"):
+                commands.append(["gnome-screenshot", "-f", str(tmp_path)])
+            if shutil.which("spectacle"):
+                commands.append(["spectacle", "-b", "-n", "-o", str(tmp_path)])
+
+            for cmd in commands:
+                proc = subprocess.run(cmd, capture_output=True, timeout=10)
+                if proc.returncode == 0 and tmp_path.exists() and tmp_path.stat().st_size > 0:
+                    with Image.open(tmp_path) as loaded:
+                        img = loaded.convert("RGB")
+                    return img, {
+                        "left": 0,
+                        "top": 0,
+                        "width": img.width,
+                        "height": img.height,
+                    }
+        finally:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+        raise RuntimeError(
+            "Não foi possível capturar a tela no Ubuntu. Se estiver usando Wayland, "
+            "instale 'gnome-screenshot' ou entre na sessão 'Ubuntu on Xorg'."
+        ) from mss_exc
 
 
 def run_dual_monitor_selector(
@@ -191,7 +256,7 @@ def run_dual_monitor_selector(
         anchor="w",
         text="Arraste em qualquer tela para selecionar  •  Enter confirmar  •  Esc cancelar",
         fill="#ECF1F4",
-        font=("Segoe UI", 10, "bold"),
+        font=(UI_FONT, 10, "bold"),
     )
 
     state: dict[str, Any] = {
@@ -219,11 +284,18 @@ def run_dual_monitor_selector(
             dock.destroy()
             state["dock_frame"] = None
 
+    def close_overlay() -> None:
+        try:
+            root.grab_release()
+        except Exception:
+            pass
+        root.destroy()
+
     def commit_capture(full_screen: bool = False) -> None:
         nonlocal result
         if full_screen:
             result = encode_pil_as_note_image(full_img)
-            root.destroy()
+            close_overlay()
             return
 
         sel = state.get("sel")
@@ -234,12 +306,12 @@ def run_dual_monitor_selector(
             return
         cropped = full_img.crop((x1, y1, x2, y2))
         result = encode_pil_as_note_image(cropped)
-        root.destroy()
+        close_overlay()
 
     def cancel_capture(_event: Any = None) -> None:
         nonlocal result
         result = {"ok": False, "reason": "cancelled"}
-        root.destroy()
+        close_overlay()
 
     def reset_selection() -> None:
         state["sel"] = None
@@ -264,7 +336,7 @@ def run_dual_monitor_selector(
             activebackground="#1FA875",
             activeforeground="#071A12",
             relief="flat",
-            font=("Segoe UI", 9, "bold"),
+            font=(UI_FONT, 9, "bold"),
             padx=12,
             pady=4,
             cursor="hand2",
@@ -278,7 +350,7 @@ def run_dual_monitor_selector(
             activebackground="#232A30",
             activeforeground="#ECF1F4",
             relief="flat",
-            font=("Segoe UI", 9),
+            font=(UI_FONT, 9),
             padx=10,
             pady=4,
             cursor="hand2",
@@ -292,7 +364,7 @@ def run_dual_monitor_selector(
             activebackground="#232A30",
             activeforeground="#ECF1F4",
             relief="flat",
-            font=("Segoe UI", 9),
+            font=(UI_FONT, 9),
             padx=10,
             pady=4,
             cursor="hand2",
@@ -306,7 +378,7 @@ def run_dual_monitor_selector(
             activebackground="#3A1E20",
             activeforeground="#F48A8A",
             relief="flat",
-            font=("Segoe UI", 9),
+            font=(UI_FONT, 9),
             padx=10,
             pady=4,
             cursor="hand2",
@@ -366,7 +438,7 @@ def run_dual_monitor_selector(
                 anchor="w",
                 text=label,
                 fill="#071A12",
-                font=("Segoe UI", 9, "bold"),
+                font=(UI_FONT, 9, "bold"),
             )
         else:
             canvas.coords(state["badge_bg"], bx, by, bx + 110, by + 20)
@@ -414,8 +486,13 @@ def run_dual_monitor_selector(
     root.bind("<Button-3>", cancel_capture)
 
     root.deiconify()
+    root.update_idletasks()
     root.lift()
     root.focus_force()
+    try:
+        root.grab_set()
+    except Exception:
+        pass
     root.mainloop()
 
     if restore_window:
@@ -634,8 +711,12 @@ def main() -> None:
     )
     window_holder["window"] = window
 
+    storage_dir = get_storage_dir()
     try:
-        webview.start(private_mode=False)
+        try:
+            webview.start(private_mode=False, storage_path=str(storage_dir))
+        except TypeError:
+            webview.start(private_mode=False)
     finally:
         server.shutdown()
 

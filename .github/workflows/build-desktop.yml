@@ -1,4 +1,4 @@
-name: Gerar VozNota Desktop (Windows .exe)
+name: Gerar VozNota Desktop (Ubuntu e Windows)
 
 on:
   workflow_dispatch:
@@ -12,6 +12,45 @@ on:
       - '.github/workflows/build-desktop.yml'
 
 jobs:
+  build-ubuntu:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Baixar código do repositório
+        uses: actions/checkout@v5
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Instalar dependências web
+        run: npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: Gerar build web (dist)
+        run: npm run build
+
+      - name: Instalar Python e Tkinter do Ubuntu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk python3-venv python3-dev
+
+      - name: Instalar dependências Python desktop (QtWebEngine) e PyInstaller
+        run: |
+          /usr/bin/python3 -m venv .venv-desktop
+          .venv-desktop/bin/python -m pip install --upgrade pip
+          .venv-desktop/bin/pip install -r desktop/requirements.txt "pywebview[qt]" PyQt6 PyQt6-WebEngine pyinstaller
+
+      - name: Compilar executável VozNota para Ubuntu
+        run: |
+          .venv-desktop/bin/pyinstaller --noconfirm --onefile --windowed --name VozNota --add-data "dist:dist" --hidden-import webview.platforms.qt desktop/voznota_desktop.py
+          chmod +x dist/VozNota
+
+      - name: Publicar executável VozNota-Ubuntu
+        uses: actions/upload-artifact@v4
+        with:
+          name: VozNota-Ubuntu-Desktop
+          path: dist/VozNota
+
   build-windows:
     runs-on: windows-latest
     steps:
