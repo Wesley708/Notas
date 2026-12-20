@@ -2,7 +2,15 @@ import { useState } from 'react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { CloseIcon, DownloadIcon } from './Icons';
 
-export function PWAInstallButton() {
+interface PWAInstallButtonProps {
+  heightPx?: number;
+  radiusPx?: number;
+}
+
+export function PWAInstallButton({
+  heightPx = 44,
+  radiusPx = 12,
+}: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
@@ -18,11 +26,13 @@ export function PWAInstallButton() {
         aria-label="Instalar VozNota como aplicativo"
         title="Instalar app"
         style={{
+          height: `${heightPx}px`,
+          borderRadius: `${radiusPx}px`,
           borderColor: 'var(--vn-accent)',
           backgroundColor: 'var(--vn-accent-soft)',
           color: 'var(--vn-accent)',
         }}
-        className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 whitespace-nowrap"
+        className="inline-flex shrink-0 items-center gap-1.5 border px-3 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 whitespace-nowrap"
       >
         <DownloadIcon className="h-4 w-4" />
         <span className="hidden sm:inline">Instalar</span>
@@ -38,7 +48,12 @@ export function PWAInstallButton() {
           onClick={() => setShowIOSGuide(true)}
           aria-label="Como instalar o VozNota no iPhone ou iPad"
           title="Instalar no iOS"
-          className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-3 text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:text-[var(--vn-text)] whitespace-nowrap"
+          style={{
+            height: `${heightPx}px`,
+            borderRadius: `${radiusPx}px`,
+            backgroundColor: 'var(--vn-input-bg)',
+          }}
+          className="inline-flex shrink-0 items-center gap-1.5 border border-[var(--vn-border)] px-3 text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:text-[var(--vn-text)] whitespace-nowrap"
         >
           <DownloadIcon className="h-4 w-4" />
           <span className="hidden sm:inline">Instalar</span>

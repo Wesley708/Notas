@@ -9,9 +9,9 @@ import {
   SearchIcon,
   SettingsIcon,
 } from './components/Icons';
-import { ActiveFolderFilter, FolderBar } from './components/FolderBar';
+import { ActiveTabId, ChromeTabBar } from './components/ChromeTabBar';
+import { HtmlCaptureOverlay } from './components/HtmlCaptureOverlay';
 import { ImageLightbox } from './components/ImageLightbox';
-import { InlinePrintBar } from './components/InlinePrintBar';
 import { LiveDraftDrawer } from './components/LiveDraftDrawer';
 import { NoteCard } from './components/NoteCard';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -25,7 +25,6 @@ import {
   AppearanceSettings,
   DEFAULT_APPEARANCE,
   Note,
-  NoteFilter,
   NoteFolder,
   NoteImage,
   SpeechLanguage,
@@ -42,34 +41,26 @@ import {
   blobToScreenFrame,
   captureAppViewport,
   CapturedScreenFrame,
-  captureScreenFrame,
+  CropRect,
+  finalizeScreenshot,
 } from './utils/screenshot';
 import { playFeedbackSound } from './utils/sounds';
 import {
   createNoteId,
   extractTags,
-  formatNoteCount,
   getStorageSizeLabel,
-  isSameDay,
   loadStorage,
   normalizeText,
   saveStorage,
   sortNotes,
 } from './utils/storage';
 
-const FILTER_OPTIONS: { id: NoteFilter; label: string }[] = [
-  { id: 'all', label: 'Todas' },
-  { id: 'pinned', label: 'Fixadas' },
-  { id: 'today', label: 'Hoje' },
-];
-
 const LONG_PRESS_THRESHOLD_MS = 320;
 
 export default function App() {
   const [store, setStore] = useState<VozNotaStorage>(() => loadStorage());
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeFilter, setActiveFilter] = useState<NoteFilter>('all');
-  const [activeFolder, setActiveFolder] = useState<ActiveFolderFilter>('all');
+  const [activeTabId, setActiveTabId] = useState<ActiveTabId>('principal');
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isEditingVoiceDraft, setIsEditingVoiceDraft] = useState(false);
@@ -79,7 +70,7 @@ export default function App() {
   const [printCapture, setPrintCapture] = useState<CapturedScreenFrame | null>(
     null,
   );
-  const [isPrintBarOpen, setIsPrintBarOpen] = useState(false);
+  const [isHtmlCaptureOpen, setIsHtmlCaptureOpen] = useState(false);
   const [isCapturingScreen, setIsCapturingScreen] = useState(false);
   const [isDraggingImage, setIsDraggingImage] = useState(false);
   const [draggedNoteId, setDraggedNoteId] = useState<string | null>(null);
@@ -208,48 +199,41 @@ export default function App() {
   const folders = useMemo(() => store.folders ?? [], [store.folders]);
 
   const currentCreateFolderId = useMemo(() => {
-    if (activeFolder === 'all' || activeFolder === 'unassigned') {
+    if (activeTabId === 'principal') {
       return undefined;
     }
-    return folders.some((folder) => folder.id === activeFolder)
-      ? activeFolder
+    return folders.some((folder) => folder.id === activeTabId)
+      ? activeTabId
       : undefined;
-  }, [activeFolder, folders]);
+  }, [activeTabId, folders]);
 
   useEffect(() => {
     if (
-      activeFolder !== 'all' &&
-      activeFolder !== 'unassigned' &&
-      !folders.some((folder) => folder.id === activeFolder)
+      activeTabId !== 'principal' &&
+      !folders.some((folder) => folder.id === activeTabId)
     ) {
-      setActiveFolder('all');
+      setActiveTabId('principal');
     }
-  }, [activeFolder, folders]);
+  }, [activeTabId, folders]);
 
-  const { folderCounts, unassignedCount } = useMemo(() => {
+  const tabCounts = useMemo(() => {
     const counts: Record<string, number> = {};
-    let unassigned = 0;
     const validIds = new Set(folders.map((f) => f.id));
 
     for (const note of activeNotes) {
       if (note.folderId && validIds.has(note.folderId)) {
         counts[note.folderId] = (counts[note.folderId] ?? 0) + 1;
-      } else {
-        unassigned += 1;
       }
     }
-    return { folderCounts: counts, unassignedCount: unassigned };
+    return counts;
   }, [activeNotes, folders]);
 
   const folderScopedNotes = useMemo(() => {
-    if (activeFolder === 'all') {
-      return activeNotes;
-    }
-    if (activeFolder === 'unassigned') {
+    if (activeTabId === 'principal') {
       return activeNotes.filter((note) => !note.folderId);
     }
-    return activeNotes.filter((note) => note.folderId === activeFolder);
-  }, [activeFolder, activeNotes]);
+    return activeNotes.filter((note) => note.folderId === activeTabId);
+  }, [activeTabId, activeNotes]);
 
   const availableTags = useMemo(() => {
     const seen = new Set<string>();
@@ -276,16 +260,9 @@ export default function App() {
   }, []);
 
   const visibleNotes = useMemo(() => {
-    const now = Date.now();
     const normalizedQuery = normalizeText(searchQuery.trim());
 
     const filtered = folderScopedNotes.filter((note) => {
-      if (activeFilter === 'pinned' && !note.pinned) {
-        return false;
-      }
-      if (activeFilter === 'today' && !isSameDay(note.createdAt, now)) {
-        return false;
-      }
       if (activeTag) {
         const noteTags = extractTags(note.text);
         if (!noteTags.includes(activeTag)) {
@@ -299,7 +276,7 @@ export default function App() {
     });
 
     return sortNotes(filtered);
-  }, [folderScopedNotes, searchQuery, activeFilter, activeTag]);
+  }, [folderScopedNotes, searchQuery, activeTag]);
 
   const storageSizeLabel = useMemo(() => getStorageSizeLabel(store), [store]);
 
@@ -379,36 +356,47 @@ export default function App() {
     setPendingDeleteId(null);
   }, []);
 
-  const handleCreateFolder = useCallback(
+  const handleCreateTab = useCallback(() => {
+    const usedNames = new Set(
+      folders.map((folder) => normalizeText(folder.name)),
+    );
+    let num = folders.length + 2;
+    while (usedNames.has(normalizeText(`Guia ${num}`))) {
+      num += 1;
+    }
+    const newTab: NoteFolder = {
+      id: createNoteId(),
+      name: `Guia ${num}`,
+      createdAt: Date.now(),
+    };
+    setStore((prev) => ({
+      ...prev,
+      folders: [...(prev.folders ?? []), newTab],
+    }));
+    setActiveTabId(newTab.id);
+  }, [folders]);
+
+  const handleRenamePrincipalTab = useCallback(
     (rawName: string) => {
       const trimmed = rawName.trim().slice(0, 40);
       if (!trimmed) {
         return;
       }
-      const existing = folders.find(
-        (folder) => normalizeText(folder.name) === normalizeText(trimmed),
-      );
-      if (existing) {
-        setActiveFolder(existing.id);
-        showNotice(`Pasta "${existing.name}" já existe.`);
-        return;
-      }
-      const newFolder: NoteFolder = {
-        id: createNoteId(),
-        name: trimmed,
-        createdAt: Date.now(),
-      };
       setStore((prev) => ({
         ...prev,
-        folders: [...(prev.folders ?? []), newFolder],
+        settings: {
+          ...prev.settings,
+          appearance: {
+            ...prev.settings.appearance,
+            principalTabName: trimmed,
+          },
+        },
       }));
-      setActiveFolder(newFolder.id);
-      showNotice(`Pasta "${newFolder.name}" criada!`);
     },
-    [folders, showNotice],
+    [],
   );
 
-  const handleRenameFolder = useCallback(
+  const handleRenameTab = useCallback(
     (id: string, rawName: string) => {
       const trimmed = rawName.trim().slice(0, 40);
       if (!trimmed) {
@@ -420,12 +408,11 @@ export default function App() {
           folder.id === id ? { ...folder, name: trimmed } : folder,
         ),
       }));
-      showNotice(`Pasta renomeada para "${trimmed}".`);
     },
-    [showNotice],
+    [],
   );
 
-  const handleDeleteFolder = useCallback(
+  const handleDeleteTab = useCallback(
     (id: string) => {
       setStore((prev) => ({
         ...prev,
@@ -439,10 +426,9 @@ export default function App() {
           return next;
         }),
       }));
-      setActiveFolder((current) => (current === id ? 'all' : current));
-      showNotice('Pasta removida. Suas notas continuam em "Todas".');
+      setActiveTabId((current) => (current === id ? 'principal' : current));
     },
-    [showNotice],
+    [],
   );
 
   const handleMoveNoteToFolder = useCallback(
@@ -471,13 +457,15 @@ export default function App() {
         showNotice(
           folderName
             ? `Nota movida para "${folderName}".`
-            : 'Nota movida para a pasta.',
+            : 'Nota movida para a guia.',
         );
       } else {
-        showNotice('Nota removida da pasta.');
+        showNotice(
+          `Nota movida para "${store.settings.appearance.principalTabName}".`,
+        );
       }
     },
-    [folders, showNotice],
+    [folders, showNotice, store.settings.appearance.principalTabName],
   );
 
   const handleImportNotes = useCallback(
@@ -533,17 +521,11 @@ export default function App() {
     playFeedbackSound('cancel', store.settings.soundFeedback);
   }, [store.settings.soundFeedback]);
 
-  const hasActiveFilters =
-    searchQuery.trim().length > 0 ||
-    activeFilter !== 'all' ||
-    activeTag !== null ||
-    activeFolder !== 'all';
+  const hasActiveFilters = searchQuery.trim().length > 0 || activeTag !== null;
 
   const handleClearFilters = () => {
     setSearchQuery('');
-    setActiveFilter('all');
     setActiveTag(null);
-    setActiveFolder('all');
   };
 
   const handleSaveVoiceNote = useCallback(() => {
@@ -800,7 +782,7 @@ export default function App() {
     if (directImages.length > 0) {
       event.preventDefault();
       event.stopPropagation();
-      if (isPrintBarOpen) {
+      if (isHtmlCaptureOpen) {
         void openBlobInPrintCropper(directImages[0]);
       } else {
         void attachImageFiles(directImages);
@@ -838,7 +820,7 @@ export default function App() {
     void (async () => {
       const blob = await dataUrlOrRemoteToBlob(fallbackSrc);
       if (blob) {
-        if (isPrintBarOpen) {
+        if (isHtmlCaptureOpen) {
           await openBlobInPrintCropper(blob);
         } else {
           await attachImageFiles([blob]);
@@ -869,7 +851,7 @@ export default function App() {
     async (blob: Blob) => {
       try {
         const frame = await blobToScreenFrame(blob);
-        setIsPrintBarOpen(false);
+        setIsHtmlCaptureOpen(false);
         setPrintCapture(frame);
       } catch {
         showNotice('Não foi possível abrir essa imagem para recorte.');
@@ -878,51 +860,81 @@ export default function App() {
     [showNotice],
   );
 
-  const handleCaptureAppScreen = useCallback(async () => {
-    if (isCapturingScreen || !appRootRef.current) {
-      return;
-    }
-    setIsCapturingScreen(true);
-    try {
-      const frame = await captureAppViewport(appRootRef.current);
-      setIsPrintBarOpen(false);
-      setPrintCapture(frame);
-    } catch {
-      showNotice('Não foi possível capturar a tela do aplicativo.');
-    } finally {
-      setIsCapturingScreen(false);
-    }
-  }, [isCapturingScreen, showNotice]);
+  const handleCaptureHtmlRegion = useCallback(
+    async (cssRect: CropRect | null, caption: string) => {
+      if (isCapturingScreen || !appRootRef.current) {
+        return;
+      }
+      setIsCapturingScreen(true);
+      try {
+        const { frame, cssWidth, cssHeight } = await captureAppViewport(
+          appRootRef.current,
+        );
 
-  const handleStartScreenshot = useCallback(async () => {
+        let scaledCrop: CropRect | null = null;
+        if (cssRect && cssWidth > 0 && cssHeight > 0) {
+          const rootRect = appRootRef.current.getBoundingClientRect();
+          const relX = Math.max(0, cssRect.x - rootRect.left);
+          const relY = Math.max(0, cssRect.y - rootRect.top);
+          const scaleX = frame.width / cssWidth;
+          const scaleY = frame.height / cssHeight;
+          scaledCrop = {
+            x: relX * scaleX,
+            y: relY * scaleY,
+            width: cssRect.width * scaleX,
+            height: cssRect.height * scaleY,
+          };
+        }
+
+        const image = await finalizeScreenshot(
+          frame,
+          scaledCrop,
+          store.settings.appearance.cardBgColor,
+        );
+
+        const now = Date.now();
+        const newNote: Note = {
+          id: createNoteId(),
+          text: caption,
+          createdAt: now,
+          updatedAt: now,
+          pinned: false,
+          durationSec: null,
+          images: [image],
+          ...(currentCreateFolderId
+            ? { folderId: currentCreateFolderId }
+            : {}),
+        };
+
+        setStore((prev) => ({
+          ...prev,
+          notes: [newNote, ...prev.notes],
+        }));
+        setIsHtmlCaptureOpen(false);
+        playFeedbackSound('save', store.settings.soundFeedback);
+        showNotice('Print salvo como nota!');
+      } catch {
+        showNotice('Não foi possível capturar a área selecionada.');
+      } finally {
+        setIsCapturingScreen(false);
+      }
+    },
+    [
+      currentCreateFolderId,
+      isCapturingScreen,
+      showNotice,
+      store.settings.appearance.cardBgColor,
+      store.settings.soundFeedback,
+    ],
+  );
+
+  const handleStartScreenshot = useCallback(() => {
     setContextMenu(null);
     if (isCapturingScreen || printCapture !== null) {
       return;
     }
-
-    if (isPrintBarOpen) {
-      setIsPrintBarOpen(false);
-      return;
-    }
-
-    setIsCapturingScreen(true);
-    try {
-      const result = await captureScreenFrame();
-      if (result.ok) {
-        setPrintCapture(result.frame);
-        return;
-      }
-      if (result.reason === 'blocked' || result.reason === 'unsupported') {
-        setIsPrintBarOpen(true);
-        return;
-      }
-      if (result.reason !== 'cancelled' && result.message) {
-        showNotice(result.message);
-      }
-    } finally {
-      setIsCapturingScreen(false);
-    }
-  }, [isCapturingScreen, isPrintBarOpen, printCapture, showNotice]);
+    setIsHtmlCaptureOpen((open) => !open);
+  }, [isCapturingScreen, printCapture]);
 
   const handleSaveScreenshot = useCallback(
     (image: NoteImage, caption: string) => {
@@ -967,7 +979,7 @@ export default function App() {
           return;
         }
         event.preventDefault();
-        if (isPrintBarOpen) {
+        if (isHtmlCaptureOpen) {
           void openBlobInPrintCropper(pastedImages[0]);
         } else {
           void attachImageFiles(pastedImages);
@@ -1006,7 +1018,7 @@ export default function App() {
         void (async () => {
           const blob = await dataUrlOrRemoteToBlob(fallbackSrc);
           if (blob) {
-            if (isPrintBarOpen) {
+            if (isHtmlCaptureOpen) {
               await openBlobInPrintCropper(blob);
             } else {
               await attachImageFiles([blob]);
@@ -1031,7 +1043,7 @@ export default function App() {
     return () => window.removeEventListener('paste', handleGlobalPaste);
   }, [
     attachImageFiles,
-    isPrintBarOpen,
+    isHtmlCaptureOpen,
     isSettingsOpen,
     lightboxImage,
     openBlobInPrintCropper,
@@ -1059,7 +1071,12 @@ export default function App() {
   }, [contextMenu]);
 
   const handleRootContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (isSettingsOpen || lightboxImage !== null || printCapture !== null) {
+    if (
+      isSettingsOpen ||
+      lightboxImage !== null ||
+      printCapture !== null ||
+      isHtmlCaptureOpen
+    ) {
       return;
     }
     const target = event.target as HTMLElement | null;
@@ -1194,7 +1211,8 @@ export default function App() {
       !isDraggingImage &&
       !isSettingsOpen &&
       lightboxImage === null &&
-      printCapture === null
+      printCapture === null &&
+      !isHtmlCaptureOpen
     ) {
       setIsDraggingImage(true);
     }
@@ -1229,7 +1247,12 @@ export default function App() {
     dragDepthRef.current = 0;
     setIsDraggingImage(false);
 
-    if (isSettingsOpen || lightboxImage !== null || printCapture !== null) {
+    if (
+      isSettingsOpen ||
+      lightboxImage !== null ||
+      printCapture !== null ||
+      isHtmlCaptureOpen
+    ) {
       return;
     }
 
@@ -1388,8 +1411,13 @@ export default function App() {
         return;
       }
 
-      // Quando Configurações, visualizador de foto ou recorte de print estão abertos, eles gerenciam Esc
-      if (isSettingsOpen || lightboxImage !== null || printCapture !== null) {
+      // Quando Configurações, visualizador, seletor HTML ou recorte estão abertos, eles gerenciam Esc/Enter
+      if (
+        isSettingsOpen ||
+        lightboxImage !== null ||
+        printCapture !== null ||
+        isHtmlCaptureOpen
+      ) {
         return;
       }
 
@@ -1423,13 +1451,8 @@ export default function App() {
         return;
       }
 
-      // Esc: sair do modo print, edição de rascunho ou cancelar gravação/limpar rascunho
+      // Esc: sair da edição de rascunho ou cancelar gravação/limpar rascunho
       if (event.key === 'Escape') {
-        if (isPrintBarOpen) {
-          event.preventDefault();
-          setIsPrintBarOpen(false);
-          return;
-        }
         if (isEditingVoiceDraft) {
           event.preventDefault();
           handleFinishEditVoiceDraft();
@@ -1467,7 +1490,7 @@ export default function App() {
     handleTogglePause,
     hasPendingVoiceDraft,
     isEditingVoiceDraft,
-    isPrintBarOpen,
+    isHtmlCaptureOpen,
     isSettingsOpen,
     isVoiceSessionActive,
     lightboxImage,
@@ -1566,11 +1589,11 @@ export default function App() {
           <button
             type="button"
             role="menuitem"
-            onClick={() => void handleStartScreenshot()}
+            onClick={handleStartScreenshot}
             className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]"
           >
             <ScreenshotIcon className="h-3.5 w-3.5" />
-            Tirar print da tela
+            Selecionar área para print
           </button>
           <button
             type="button"
@@ -1605,12 +1628,35 @@ export default function App() {
       )}
         <h1 className="sr-only">VozNota</h1>
 
-        {/* Barra de busca, configurações, filtros e faixa de #tags */}
+        {/* Barra de guias no estilo do Google Chrome */}
+        <ChromeTabBar
+          tabs={folders}
+          activeTabId={activeTabId}
+          principalName={store.settings.appearance.principalTabName}
+          tabCounts={tabCounts}
+          isDraggingNote={draggedNoteId !== null}
+          appearance={store.settings.appearance}
+          onSelectTab={setActiveTabId}
+          onCreateTab={handleCreateTab}
+          onRenamePrincipal={handleRenamePrincipalTab}
+          onRenameTab={handleRenameTab}
+          onDeleteTab={handleDeleteTab}
+          onDropNoteOnTab={handleMoveNoteToFolder}
+        />
+
+        {/* Barra de busca, configurações e #tags */}
         <section
-          aria-label="Busca e filtros de notas"
-          className="shrink-0 space-y-3 border-b border-[var(--vn-border-subtle)] px-4 py-3.5 sm:px-6 lg:px-8"
+          aria-label="Busca de notas"
+          style={{
+            paddingTop: `${store.settings.appearance.topSectionPaddingY}px`,
+            paddingBottom: `${store.settings.appearance.topSectionPaddingY}px`,
+          }}
+          className="shrink-0 space-y-2.5 border-b border-[var(--vn-border-subtle)] px-4 sm:px-6 lg:px-8"
         >
-          <div className="flex items-center gap-2">
+          <div
+            style={{ width: `${store.settings.appearance.searchWidthPercent}%` }}
+            className="mx-auto flex items-center gap-2"
+          >
             <div className="relative min-w-0 flex-1">
               <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--vn-muted)]" />
               <input
@@ -1619,7 +1665,13 @@ export default function App() {
                 onChange={(event) => setSearchQuery(event.target.value)}
                 placeholder="Buscar notas..."
                 aria-label="Buscar notas"
-                className="h-11 w-full rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] pr-10 pl-10 text-sm text-[var(--vn-text)] placeholder:text-[var(--vn-muted)] placeholder:opacity-70 transition-colors duration-150 focus:border-[var(--vn-accent)] focus:outline-none"
+                style={{
+                  height: `${store.settings.appearance.searchHeight}px`,
+                  borderRadius: `${store.settings.appearance.searchRadius}px`,
+                  fontSize: `${store.settings.appearance.searchFontSize}px`,
+                  backgroundColor: 'var(--vn-input-bg)',
+                }}
+                className="w-full border border-[var(--vn-border)] pr-10 pl-10 text-[var(--vn-text)] placeholder:text-[var(--vn-muted)] placeholder:opacity-70 transition-colors duration-150 focus:border-[var(--vn-accent)] focus:outline-none"
               />
               {searchQuery && (
                 <button
@@ -1634,122 +1686,77 @@ export default function App() {
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
-              <PWAInstallButton />
+              <PWAInstallButton
+                heightPx={store.settings.appearance.searchHeight}
+                radiusPx={store.settings.appearance.searchRadius}
+              />
               <button
                 type="button"
                 onClick={() => setIsSettingsOpen(true)}
                 aria-label="Abrir configurações"
                 title="Configurações"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] text-[var(--vn-muted)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:text-[var(--vn-text)]"
+                style={{
+                  height: `${store.settings.appearance.searchHeight}px`,
+                  width: `${store.settings.appearance.searchHeight}px`,
+                  borderRadius: `${store.settings.appearance.searchRadius}px`,
+                  backgroundColor: 'var(--vn-input-bg)',
+                }}
+                className="flex shrink-0 items-center justify-center border border-[var(--vn-border)] text-[var(--vn-muted)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:text-[var(--vn-text)]"
               >
                 <SettingsIcon className="h-5 w-5" />
               </button>
             </div>
           </div>
 
-          <FolderBar
-            folders={folders}
-            activeFolder={activeFolder}
-            totalNoteCount={activeNotes.length}
-            unassignedCount={unassignedCount}
-            folderCounts={folderCounts}
-            isDraggingNote={draggedNoteId !== null}
-            onSelectFolder={setActiveFolder}
-            onCreateFolder={handleCreateFolder}
-            onRenameFolder={handleRenameFolder}
-            onDeleteFolder={handleDeleteFolder}
-            onDropNoteOnFolder={handleMoveNoteToFolder}
-          />
-
-          <div
-            role="tablist"
-            aria-label="Filtrar notas"
-            className="flex flex-wrap items-center gap-2"
-          >
-            {FILTER_OPTIONS.map((option) => {
-              const isActive = activeFilter === option.id;
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  onClick={() => setActiveFilter(option.id)}
-                  style={
-                    isActive
-                      ? {
-                          borderColor: 'var(--vn-accent)',
-                          backgroundColor: 'var(--vn-accent-soft)',
-                          color: 'var(--vn-accent)',
-                        }
-                      : undefined
-                  }
-                  className={`min-h-[38px] rounded-full border px-4 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 ${
-                    isActive
-                      ? ''
-                      : 'border-[var(--vn-border)] bg-[var(--vn-card)] text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Fileira horizontal rolável de #tags (apenas quando houver tags) + contador discreto */}
-          <div className="flex min-h-[24px] items-center justify-between gap-3">
-            {availableTags.length > 0 ? (
-              <div
-                className="vn-no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto"
-                aria-label="Filtrar por tag"
-              >
-                {availableTags.map((tag) => {
-                  const selected = activeTag === tag;
-                  return (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => handleTagClick(tag)}
-                      aria-pressed={selected}
-                      style={
-                        selected
-                          ? {
-                              borderColor: 'var(--vn-accent)',
-                              backgroundColor: 'var(--vn-accent-soft)',
-                              color: 'var(--vn-accent)',
-                            }
-                          : undefined
-                      }
-                      className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 ${
-                        selected
-                          ? ''
-                          : 'border-[var(--vn-border)] bg-[var(--vn-card)] text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
-                      }`}
-                    >
-                      {tag}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="flex-1" />
-            )}
-
-            <span className="shrink-0 text-xs text-[var(--vn-muted)] tabular-nums whitespace-nowrap">
-              {formatNoteCount(visibleNotes.length)}
-            </span>
-          </div>
+          {/* Fileira horizontal rolável de #tags (apenas quando houver tags) */}
+          {availableTags.length > 0 && (
+            <div
+              style={{ width: `${store.settings.appearance.searchWidthPercent}%` }}
+              className="vn-no-scrollbar mx-auto flex items-center gap-1.5 overflow-x-auto"
+              aria-label="Filtrar por tag"
+            >
+              {availableTags.map((tag) => {
+                const selected = activeTag === tag;
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => handleTagClick(tag)}
+                    aria-pressed={selected}
+                    style={
+                      selected
+                        ? {
+                            borderColor: 'var(--vn-accent)',
+                            backgroundColor: 'var(--vn-accent-soft)',
+                            color: 'var(--vn-accent)',
+                          }
+                        : undefined
+                    }
+                    className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 ${
+                      selected
+                        ? ''
+                        : 'border-[var(--vn-border)] bg-[var(--vn-card)] text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* Área principal rolável */}
         <main className="vn-scroll flex-1 overflow-y-auto px-4 py-4 sm:px-6 lg:px-8">
-          {activeNotes.length === 0 ? (
+          {folderScopedNotes.length === 0 ? (
             <div className="flex h-full min-h-[240px] flex-col items-center justify-center px-4 text-center">
               <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--vn-border)] bg-[var(--vn-card)] text-[var(--vn-accent)]">
                 <MicIcon className="h-7 w-7" />
               </div>
               <h2 className="mt-5 text-base font-semibold text-[var(--vn-text)]">
-                Sua lista está vazia
+                {activeTabId === 'principal'
+                  ? 'Sua lista está vazia'
+                  : 'Esta guia está vazia'}
               </h2>
               <p className="mt-1.5 max-w-[320px] text-sm leading-relaxed text-[var(--vn-muted)]">
                 Escreva no campo abaixo, cole fotos com Ctrl+V ou toque no
@@ -1761,14 +1768,10 @@ export default function App() {
               <h2 className="text-base font-semibold text-[var(--vn-text)]">
                 {searchQuery.trim()
                   ? `Nenhuma nota encontrada para “${searchQuery.trim()}”`
-                  : currentCreateFolderId
-                    ? 'Esta pasta ainda está vazia'
-                    : 'Nenhuma nota encontrada'}
+                  : 'Nenhuma nota encontrada'}
               </h2>
               <p className="mt-1.5 max-w-[320px] text-sm text-[var(--vn-muted)]">
-                {currentCreateFolderId && !searchQuery.trim() && activeFilter === 'all' && !activeTag
-                  ? 'Crie uma nova nota abaixo ou arraste notas existentes para esta pasta.'
-                  : 'Tente mudar a busca ou remover o filtro selecionado.'}
+                Tente mudar a busca ou remover o filtro selecionado.
               </p>
               {hasActiveFilters && (
                 <button
@@ -1792,6 +1795,7 @@ export default function App() {
                   searchQuery={searchQuery}
                   activeTag={activeTag}
                   folders={folders}
+                  principalName={store.settings.appearance.principalTabName}
                   appearance={store.settings.appearance}
                   isDragged={draggedNoteId === note.id}
                   dropPosition={
@@ -1820,7 +1824,7 @@ export default function App() {
           visible={pendingDeleteId !== null}
           onUndo={handleUndoDelete}
           bottomOffsetClass={
-            drawerMode !== 'hidden' || draftImages.length > 0 || isPrintBarOpen
+            drawerMode !== 'hidden' || draftImages.length > 0
               ? 'bottom-64'
               : 'bottom-28'
           }
@@ -1833,7 +1837,7 @@ export default function App() {
             role="status"
             aria-live="polite"
             className={`pointer-events-none absolute right-4 left-4 z-30 flex justify-center sm:right-6 sm:left-6 ${
-              drawerMode !== 'hidden' || draftImages.length > 0 || isPrintBarOpen
+              drawerMode !== 'hidden' || draftImages.length > 0
                 ? 'bottom-64'
                 : 'bottom-28'
             }`}
@@ -1900,19 +1904,6 @@ export default function App() {
           </div>
         )}
 
-        {/* Barra inline do Modo Print dentro do aplicativo (sem popup/alerta) */}
-        <InlinePrintBar
-          isOpen={!isVoiceSessionActive && isPrintBarOpen}
-          isBusy={isCapturingScreen}
-          onClose={() => setIsPrintBarOpen(false)}
-          onCaptureApp={() => void handleCaptureAppScreen()}
-          onFrameReady={(frame) => {
-            setIsPrintBarOpen(false);
-            setPrintCapture(frame);
-          }}
-          onError={showNotice}
-        />
-
         {/* Barra inferior fixa: transforma no painel WhatsApp durante a gravação */}
         {isVoiceSessionActive ? (
           <RecordingBar
@@ -1925,120 +1916,144 @@ export default function App() {
           />
         ) : (
           <footer
-            data-print-ignore="true"
-            className="relative z-10 flex shrink-0 items-end gap-2.5 border-t border-[var(--vn-border-subtle)] bg-[var(--vn-bg)] px-3 py-2.5 transition-colors duration-150 sm:px-6 lg:px-8"
+            style={{
+              paddingTop: `${store.settings.appearance.bottomBarPaddingY}px`,
+              paddingBottom: `${store.settings.appearance.bottomBarPaddingY}px`,
+            }}
+            className="relative z-10 flex shrink-0 justify-center border-t border-[var(--vn-border-subtle)] bg-[var(--vn-bg)] px-3 transition-colors duration-150 sm:px-6 lg:px-8"
           >
-            <div className="flex min-w-0 flex-1 items-end gap-1 rounded-2xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-2 py-1.5 transition-colors duration-150 focus-within:border-[var(--vn-accent)]">
-              <button
-                type="button"
-                onClick={() => openImagePicker(draftText.trim().length > 0 || draftImages.length > 0)}
-                aria-label="Adicionar foto do dispositivo"
-                title="Adicionar foto"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-accent)]"
+            <div
+              style={{ width: `${store.settings.appearance.composerWidthPercent}%` }}
+              className="flex items-end gap-2.5"
+            >
+              <div
+                style={{
+                  minHeight: `${store.settings.appearance.composerMinHeight}px`,
+                  borderRadius: `${store.settings.appearance.composerRadius}px`,
+                  backgroundColor: 'var(--vn-input-bg)',
+                }}
+                className="flex min-w-0 flex-1 items-end gap-1 border border-[var(--vn-border)] px-2 py-1.5 transition-colors duration-150 focus-within:border-[var(--vn-accent)]"
               >
-                <ImageIcon className="h-5 w-5" />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => openImagePicker(draftText.trim().length > 0 || draftImages.length > 0)}
+                  aria-label="Adicionar foto do dispositivo"
+                  title="Adicionar foto"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-accent)]"
+                >
+                  <ImageIcon className="h-5 w-5" />
+                </button>
 
-              <button
-                type="button"
-                onClick={() => void handlePasteFromButton()}
-                aria-label="Colar texto ou foto da área de transferência"
-                title="Colar texto ou foto (Ctrl+V)"
-                className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-accent)] sm:flex"
-              >
-                <ClipboardIcon className="h-[18px] w-[18px]" />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => void handlePasteFromButton()}
+                  aria-label="Colar texto ou foto da área de transferência"
+                  title="Colar texto ou foto (Ctrl+V)"
+                  className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-accent)] sm:flex"
+                >
+                  <ClipboardIcon className="h-[18px] w-[18px]" />
+                </button>
 
-              <button
-                type="button"
-                onClick={() => void handleStartScreenshot()}
-                disabled={isCapturingScreen}
-                aria-pressed={isPrintBarOpen}
-                aria-label="Capturar print da tela"
-                title="Tirar print da tela e recortar"
-                style={
-                  isPrintBarOpen
-                    ? {
-                        backgroundColor: 'var(--vn-accent-soft)',
-                        color: 'var(--vn-accent)',
-                      }
-                    : undefined
-                }
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors duration-150 disabled:opacity-50 ${
-                  isPrintBarOpen
-                    ? ''
-                    : 'text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-accent)]'
-                }`}
-              >
-                <ScreenshotIcon className="h-[18px] w-[18px]" />
-              </button>
+                <button
+                  type="button"
+                  onClick={handleStartScreenshot}
+                  disabled={isCapturingScreen}
+                  aria-pressed={isHtmlCaptureOpen}
+                  aria-label="Selecionar área da tela para print"
+                  title="Selecionar área da tela para print"
+                  style={
+                    isHtmlCaptureOpen
+                      ? {
+                          backgroundColor: 'var(--vn-accent-soft)',
+                          color: 'var(--vn-accent)',
+                        }
+                      : undefined
+                  }
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors duration-150 disabled:opacity-50 ${
+                    isHtmlCaptureOpen
+                      ? ''
+                      : 'text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-accent)]'
+                  }`}
+                >
+                  <ScreenshotIcon className="h-[18px] w-[18px]" />
+                </button>
 
-              <label htmlFor="voznota-composer-input" className="sr-only">
-                Escrever nova nota ou colar foto
-              </label>
-              <textarea
-                ref={composerInputRef}
-                id="voznota-composer-input"
-                rows={1}
-                value={draftText}
-                onChange={(event) => setDraftText(event.target.value)}
-                onKeyDown={handleComposerKeyDown}
-                onPaste={handleComposerPaste}
-                placeholder="Escreva uma nota ou cole uma foto (Ctrl+V)..."
-                className="vn-scroll max-h-32 min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[15px] leading-snug text-[var(--vn-text)] placeholder:text-[var(--vn-muted)] placeholder:opacity-70 focus:outline-none"
-              />
+                <label htmlFor="voznota-composer-input" className="sr-only">
+                  Escrever nova nota ou colar foto
+                </label>
+                <textarea
+                  ref={composerInputRef}
+                  id="voznota-composer-input"
+                  rows={1}
+                  value={draftText}
+                  onChange={(event) => setDraftText(event.target.value)}
+                  onKeyDown={handleComposerKeyDown}
+                  onPaste={handleComposerPaste}
+                  placeholder="Escreva uma nota ou cole uma foto (Ctrl+V)..."
+                  style={{
+                    fontSize: `${store.settings.appearance.composerFontSize}px`,
+                  }}
+                  className="vn-scroll max-h-32 min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 leading-snug text-[var(--vn-text)] placeholder:text-[var(--vn-muted)] placeholder:opacity-70 focus:outline-none"
+                />
+              </div>
+
+              {draftText.trim().length > 0 || draftImages.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => handleSaveTextNote(draftText)}
+                  aria-label="Salvar nota"
+                  title="Salvar nota (Enter)"
+                  style={{
+                    width: `${store.settings.appearance.micButtonSize}px`,
+                    height: `${store.settings.appearance.micButtonSize}px`,
+                    backgroundColor: 'var(--vn-accent)',
+                    color: 'var(--vn-accent-ink)',
+                  }}
+                  className="relative flex shrink-0 items-center justify-center rounded-full shadow-lg transition-all duration-150 hover:opacity-90 active:scale-95"
+                >
+                  <CheckIcon className="h-6 w-6 stroke-[2.25]" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onPointerDown={handleMicPointerDown}
+                  onClick={handleMicClick}
+                  aria-label="Iniciar nota por voz (toque para gravar ou segure)"
+                  title={
+                    !speech.isSupported
+                      ? 'Reconhecimento de voz requer Chrome, Brave ou Edge'
+                      : 'Toque para gravar ou segure e solte para salvar'
+                  }
+                  style={{
+                    width: `${store.settings.appearance.micButtonSize}px`,
+                    height: `${store.settings.appearance.micButtonSize}px`,
+                    backgroundColor: 'var(--vn-accent)',
+                    color: 'var(--vn-accent-ink)',
+                  }}
+                  className="relative flex shrink-0 touch-none select-none items-center justify-center rounded-full shadow-lg transition-all duration-150 hover:opacity-90 active:scale-95"
+                >
+                  <MicIcon className="h-5 w-5 stroke-[2]" />
+                </button>
+              )}
             </div>
-
-            {draftText.trim().length > 0 || draftImages.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => handleSaveTextNote(draftText)}
-                aria-label="Salvar nota"
-                title="Salvar nota (Enter)"
-                style={{
-                  backgroundColor: 'var(--vn-accent)',
-                  color: 'var(--vn-accent-ink)',
-                }}
-                className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full shadow-lg transition-all duration-150 hover:opacity-90 active:scale-95"
-              >
-                <CheckIcon className="h-6 w-6 stroke-[2.25]" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onPointerDown={handleMicPointerDown}
-                onClick={handleMicClick}
-                aria-label="Iniciar nota por voz (toque para gravar ou segure)"
-                title={
-                  !speech.isSupported
-                    ? 'Reconhecimento de voz requer Chrome, Brave ou Edge'
-                    : 'Toque para gravar ou segure e solte para salvar'
-                }
-                style={{
-                  backgroundColor: 'var(--vn-accent)',
-                  color: 'var(--vn-accent-ink)',
-                }}
-                className="relative flex h-12 w-12 shrink-0 touch-none select-none items-center justify-center rounded-full shadow-lg transition-all duration-150 hover:opacity-90 active:scale-95"
-              >
-                <MicIcon className="h-5 w-5 stroke-[2]" />
-              </button>
-            )}
           </footer>
         )}
 
         {/* Dicas discretas de atalho apenas no desktop */}
-        <div
-          aria-hidden="true"
-          className="hidden shrink-0 items-center justify-center bg-[var(--vn-surface-alt)] px-4 py-1.5 text-[11px] text-[var(--vn-muted)] sm:flex"
-        >
-          <span>Enter salvar</span>
-          <span className="mx-2 opacity-40">•</span>
-          <span>Shift+Enter nova linha</span>
-          <span className="mx-2 opacity-40">•</span>
-          <span>Ctrl+V colar</span>
-          <span className="mx-2 opacity-40">•</span>
-          <span>Alt+R gravar</span>
-        </div>
+        {store.settings.appearance.showShortcutHints && (
+          <div
+            aria-hidden="true"
+            className="hidden shrink-0 items-center justify-center bg-[var(--vn-surface-alt)] px-4 py-1.5 text-[11px] text-[var(--vn-muted)] sm:flex"
+          >
+            <span>Enter salvar</span>
+            <span className="mx-2 opacity-40">•</span>
+            <span>Shift+Enter nova linha</span>
+            <span className="mx-2 opacity-40">•</span>
+            <span>Ctrl+V colar</span>
+            <span className="mx-2 opacity-40">•</span>
+            <span>Alt+R gravar</span>
+          </div>
+        )}
 
       {/* Modal de Configurações sobreposto */}
       <SettingsModal
@@ -2062,7 +2077,22 @@ export default function App() {
         onClose={() => setLightboxImage(null)}
       />
 
-      {/* Recorte e legenda do print capturado */}
+      {/* Seletor HTML interativo de área para print (sem popup nativo do navegador) */}
+      <HtmlCaptureOverlay
+        isOpen={!isVoiceSessionActive && isHtmlCaptureOpen}
+        isBusy={isCapturingScreen}
+        onClose={() => setIsHtmlCaptureOpen(false)}
+        onCaptureSelection={(cssRect, caption) =>
+          void handleCaptureHtmlRegion(cssRect, caption)
+        }
+        onFrameReady={(frame) => {
+          setIsHtmlCaptureOpen(false);
+          setPrintCapture(frame);
+        }}
+        onError={showNotice}
+      />
+
+      {/* Recorte e legenda de imagem/print colado */}
       <ScreenshotCropperModal
         frame={printCapture}
         onClose={() => setPrintCapture(null)}

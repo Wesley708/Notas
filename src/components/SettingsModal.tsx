@@ -43,7 +43,7 @@ interface SettingsModalProps {
   onDeleteAllNotes: () => void;
 }
 
-type SettingsTab = 'colors' | 'font' | 'general';
+type SettingsTab = 'colors' | 'font' | 'layout' | 'general';
 
 const LANGUAGE_OPTIONS: { value: SpeechLanguage; label: string }[] = [
   { value: 'pt-BR', label: 'Português (Brasil)' },
@@ -110,6 +110,8 @@ export function SettingsModal({
       themeId: preset.id,
       bgColor: preset.bgColor,
       cardBgColor: preset.cardBgColor,
+      tabBarBgColor: preset.tabBarBgColor,
+      inputBgColor: preset.inputBgColor,
       borderColor: preset.borderColor,
       accentColor: preset.accentColor,
       textColor: preset.textColor,
@@ -121,6 +123,8 @@ export function SettingsModal({
     key:
       | 'bgColor'
       | 'cardBgColor'
+      | 'tabBarBgColor'
+      | 'inputBgColor'
       | 'borderColor'
       | 'accentColor'
       | 'textColor'
@@ -303,6 +307,8 @@ export function SettingsModal({
     key:
       | 'bgColor'
       | 'cardBgColor'
+      | 'tabBarBgColor'
+      | 'inputBgColor'
       | 'borderColor'
       | 'accentColor'
       | 'textColor'
@@ -311,6 +317,8 @@ export function SettingsModal({
   }[] = [
     { key: 'bgColor', label: 'Fundo do app' },
     { key: 'cardBgColor', label: 'Fundo dos cards' },
+    { key: 'tabBarBgColor', label: 'Barra das guias' },
+    { key: 'inputBgColor', label: 'Busca e rodapé' },
     { key: 'borderColor', label: 'Bordas' },
     { key: 'accentColor', label: 'Cor destaque' },
     { key: 'textColor', label: 'Texto principal' },
@@ -347,11 +355,11 @@ export function SettingsModal({
           </button>
         </div>
 
-        {/* 3 Abas: Cores e Visual | Fonte e Horário | Geral */}
+        {/* 4 Abas: Cores | Fonte | Topo e Baixo | Geral */}
         <div
           role="tablist"
           aria-label="Seções de configurações"
-          className="mt-4 grid grid-cols-3 gap-1 rounded-xl border border-[var(--vn-border)] bg-[var(--vn-surface-alt)] p-1"
+          className="mt-4 grid grid-cols-4 gap-1 rounded-xl border border-[var(--vn-border)] bg-[var(--vn-surface-alt)] p-1"
         >
           <button
             type="button"
@@ -366,13 +374,13 @@ export function SettingsModal({
                   }
                 : undefined
             }
-            className={`min-h-[36px] rounded-lg px-2 text-xs font-semibold transition-colors duration-150 ${
+            className={`min-h-[36px] rounded-lg px-1.5 text-xs font-semibold transition-colors duration-150 ${
               activeTab === 'colors'
                 ? ''
                 : 'text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
             }`}
           >
-            Cores e Visual
+            Cores
           </button>
           <button
             type="button"
@@ -387,13 +395,34 @@ export function SettingsModal({
                   }
                 : undefined
             }
-            className={`min-h-[36px] rounded-lg px-2 text-xs font-semibold transition-colors duration-150 ${
+            className={`min-h-[36px] rounded-lg px-1.5 text-xs font-semibold transition-colors duration-150 ${
               activeTab === 'font'
                 ? ''
                 : 'text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
             }`}
           >
-            Fonte e Horário
+            Fonte
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'layout'}
+            onClick={() => setActiveTab('layout')}
+            style={
+              activeTab === 'layout'
+                ? {
+                    backgroundColor: 'var(--vn-accent-soft)',
+                    color: 'var(--vn-accent)',
+                  }
+                : undefined
+            }
+            className={`min-h-[36px] rounded-lg px-1.5 text-xs font-semibold transition-colors duration-150 ${
+              activeTab === 'layout'
+                ? ''
+                : 'text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
+            }`}
+          >
+            Topo e Baixo
           </button>
           <button
             type="button"
@@ -408,7 +437,7 @@ export function SettingsModal({
                   }
                 : undefined
             }
-            className={`min-h-[36px] rounded-lg px-2 text-xs font-semibold transition-colors duration-150 ${
+            className={`min-h-[36px] rounded-lg px-1.5 text-xs font-semibold transition-colors duration-150 ${
               activeTab === 'general'
                 ? ''
                 : 'text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
@@ -951,6 +980,707 @@ export function SettingsModal({
                   />
                 </div>
               )}
+            </div>
+
+            <div className="border-t border-[var(--vn-border-subtle)] pt-3">
+              <button
+                type="button"
+                onClick={onResetAppearance}
+                className="flex min-h-[38px] w-full items-center justify-center rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-4 text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:text-[var(--vn-text)]"
+              >
+                Restaurar aparência padrão
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'layout' && (
+          <div className="mt-5 space-y-5">
+            {/* Pré-visualização de topo e rodapé */}
+            <div
+              style={{
+                backgroundColor: appearance.bgColor,
+                borderColor: appearance.borderColor,
+                fontFamily: getFontFamilyStack(appearance.fontFamily),
+              }}
+              className="overflow-hidden rounded-xl border transition-colors duration-150"
+            >
+              {/* Topo: guias */}
+              <div
+                style={{
+                  backgroundColor: appearance.tabBarBgColor,
+                  borderColor: appearance.borderColor,
+                  gap: `${appearance.tabGap}px`,
+                }}
+                className="flex items-end border-b px-2.5 pt-2"
+              >
+                <div
+                  style={{
+                    height: `${Math.min(appearance.tabHeight, 44)}px`,
+                    paddingLeft: `${appearance.tabPaddingX}px`,
+                    paddingRight: `${appearance.tabPaddingX}px`,
+                    fontSize: `${appearance.tabFontSize}px`,
+                    borderTopLeftRadius: `${appearance.tabRadius}px`,
+                    borderTopRightRadius: `${appearance.tabRadius}px`,
+                    backgroundColor: appearance.bgColor,
+                    borderColor: appearance.borderColor,
+                    color: appearance.textColor,
+                  }}
+                  className="relative -mb-px flex items-center border border-b-transparent font-semibold"
+                >
+                  <span
+                    style={{ backgroundColor: appearance.accentColor }}
+                    className="absolute top-0 right-2 left-2 h-[2px] rounded-b-full"
+                  />
+                  <span className="truncate">{appearance.principalTabName}</span>
+                </div>
+                <div
+                  style={{
+                    height: `${Math.min(appearance.tabHeight, 44)}px`,
+                    paddingLeft: `${appearance.tabPaddingX}px`,
+                    paddingRight: `${appearance.tabPaddingX}px`,
+                    fontSize: `${appearance.tabFontSize}px`,
+                    borderTopLeftRadius: `${appearance.tabRadius}px`,
+                    borderTopRightRadius: `${appearance.tabRadius}px`,
+                    color: appearance.mutedTextColor,
+                  }}
+                  className="flex items-center"
+                >
+                  Guia 2
+                </div>
+              </div>
+
+              {/* Busca */}
+              <div
+                style={{
+                  paddingTop: `${Math.min(appearance.topSectionPaddingY, 16)}px`,
+                  paddingBottom: `${Math.min(appearance.topSectionPaddingY, 16)}px`,
+                }}
+                className="px-3"
+              >
+                <div
+                  style={{
+                    width: `${appearance.searchWidthPercent}%`,
+                    height: `${Math.min(appearance.searchHeight, 48)}px`,
+                    borderRadius: `${appearance.searchRadius}px`,
+                    fontSize: `${appearance.searchFontSize}px`,
+                    backgroundColor: appearance.inputBgColor,
+                    borderColor: appearance.borderColor,
+                    color: appearance.mutedTextColor,
+                  }}
+                  className="mx-auto flex items-center border px-3"
+                >
+                  Buscar notas...
+                </div>
+              </div>
+
+              {/* Rodapé */}
+              <div
+                style={{
+                  paddingTop: `${Math.min(appearance.bottomBarPaddingY, 16)}px`,
+                  paddingBottom: `${Math.min(appearance.bottomBarPaddingY, 16)}px`,
+                  borderColor: appearance.borderColor,
+                }}
+                className="border-t px-3"
+              >
+                <div
+                  style={{ width: `${appearance.composerWidthPercent}%` }}
+                  className="mx-auto flex items-center gap-2"
+                >
+                  <div
+                    style={{
+                      minHeight: `${Math.min(appearance.composerMinHeight, 60)}px`,
+                      borderRadius: `${appearance.composerRadius}px`,
+                      fontSize: `${appearance.composerFontSize}px`,
+                      backgroundColor: appearance.inputBgColor,
+                      borderColor: appearance.borderColor,
+                      color: appearance.mutedTextColor,
+                    }}
+                    className="flex flex-1 items-center border px-3"
+                  >
+                    Escreva uma nota...
+                  </div>
+                  <div
+                    style={{
+                      width: `${Math.min(appearance.micButtonSize, 52)}px`,
+                      height: `${Math.min(appearance.micButtonSize, 52)}px`,
+                      backgroundColor: appearance.accentColor,
+                    }}
+                    className="shrink-0 rounded-full"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 1. Marcador da Guia (Parte de cima) */}
+            <div className="space-y-3 border-t border-[var(--vn-border-subtle)] pt-4">
+              <h3 className="text-xs font-semibold tracking-wide text-[var(--vn-muted)] uppercase">
+                Parte de cima · Marcador da Guia
+              </h3>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-tabheight-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Altura da guia
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.tabHeight} px
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-tabheight-range"
+                    type="range"
+                    min={26}
+                    max={56}
+                    step={2}
+                    value={appearance.tabHeight}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        tabHeight: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-tabpad-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Largura da guia
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.tabPaddingX} px
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-tabpad-range"
+                    type="range"
+                    min={8}
+                    max={32}
+                    step={2}
+                    value={appearance.tabPaddingX}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        tabPaddingX: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-tabfont-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Texto da guia
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.tabFontSize} px
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-tabfont-range"
+                    type="range"
+                    min={10}
+                    max={18}
+                    step={1}
+                    value={appearance.tabFontSize}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        tabFontSize: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-tabradius-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Cantos da guia
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.tabRadius} px
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-tabradius-range"
+                    type="range"
+                    min={0}
+                    max={20}
+                    step={2}
+                    value={appearance.tabRadius}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        tabRadius: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-tabmaxw-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Tamanho máx. do nome
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.tabMaxWidth} px
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-tabmaxw-range"
+                    type="range"
+                    min={80}
+                    max={260}
+                    step={10}
+                    value={appearance.tabMaxWidth}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        tabMaxWidth: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-tabgap-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Espaço entre guias
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.tabGap} px
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-tabgap-range"
+                    type="range"
+                    min={0}
+                    max={16}
+                    step={2}
+                    value={appearance.tabGap}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        tabGap: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Barra de Busca (Parte de cima) */}
+            <div className="space-y-3 border-t border-[var(--vn-border-subtle)] pt-4">
+              <h3 className="text-xs font-semibold tracking-wide text-[var(--vn-muted)] uppercase">
+                Parte de cima · Barra de Busca
+              </h3>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-searchheight-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Altura da busca e botões
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.searchHeight} px
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-searchheight-range"
+                    type="range"
+                    min={34}
+                    max={60}
+                    step={2}
+                    value={appearance.searchHeight}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        searchHeight: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-searchwidth-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Largura da barra
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.searchWidthPercent}%
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-searchwidth-range"
+                    type="range"
+                    min={50}
+                    max={100}
+                    step={5}
+                    value={appearance.searchWidthPercent}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        searchWidthPercent: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-searchfont-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Texto da busca
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.searchFontSize} px
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-searchfont-range"
+                    type="range"
+                    min={12}
+                    max={20}
+                    step={1}
+                    value={appearance.searchFontSize}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        searchFontSize: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-searchradius-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Cantos da busca
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.searchRadius} px
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-searchradius-range"
+                    type="range"
+                    min={0}
+                    max={24}
+                    step={2}
+                    value={appearance.searchRadius}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        searchRadius: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between text-xs">
+                  <label
+                    htmlFor="voznota-toppad-range"
+                    className="font-medium text-[var(--vn-text)]"
+                  >
+                    Respiro da faixa superior
+                  </label>
+                  <span className="text-[var(--vn-muted)] tabular-nums">
+                    {appearance.topSectionPaddingY} px
+                  </span>
+                </div>
+                <input
+                  id="voznota-toppad-range"
+                  type="range"
+                  min={4}
+                  max={28}
+                  step={2}
+                  value={appearance.topSectionPaddingY}
+                  onChange={(event) =>
+                    onChangeAppearance({
+                      topSectionPaddingY: Number(event.target.value),
+                    })
+                  }
+                  style={{ accentColor: appearance.accentColor }}
+                  className="h-1.5 w-full cursor-pointer"
+                />
+              </div>
+            </div>
+
+            {/* 3. Parte de baixo (Barra de digitação e microfone) */}
+            <div className="space-y-3 border-t border-[var(--vn-border-subtle)] pt-4">
+              <h3 className="text-xs font-semibold tracking-wide text-[var(--vn-muted)] uppercase">
+                Parte de baixo · Digitação e Microfone
+              </h3>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-composerheight-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Altura da caixa inferior
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.composerMinHeight} px
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-composerheight-range"
+                    type="range"
+                    min={36}
+                    max={96}
+                    step={4}
+                    value={appearance.composerMinHeight}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        composerMinHeight: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-composerwidth-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Largura da barra inferior
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.composerWidthPercent}%
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-composerwidth-range"
+                    type="range"
+                    min={50}
+                    max={100}
+                    step={5}
+                    value={appearance.composerWidthPercent}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        composerWidthPercent: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-composerfont-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Texto ao digitar
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.composerFontSize} px
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-composerfont-range"
+                    type="range"
+                    min={12}
+                    max={22}
+                    step={1}
+                    value={appearance.composerFontSize}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        composerFontSize: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-composerradius-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Cantos da caixa inferior
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.composerRadius} px
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-composerradius-range"
+                    type="range"
+                    min={4}
+                    max={32}
+                    step={2}
+                    value={appearance.composerRadius}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        composerRadius: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-micbtn-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Botão microfone / salvar
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.micButtonSize} px
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-micbtn-range"
+                    type="range"
+                    min={36}
+                    max={68}
+                    step={2}
+                    value={appearance.micButtonSize}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        micButtonSize: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-bottompad-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Respiro inferior
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.bottomBarPaddingY} px
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-bottompad-range"
+                    type="range"
+                    min={4}
+                    max={24}
+                    step={2}
+                    value={appearance.bottomBarPaddingY}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        bottomBarPaddingY: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 pt-1">
+                <span
+                  id="shortcut-hints-label"
+                  className="text-xs font-medium text-[var(--vn-text)]"
+                >
+                  Mostrar dicas de atalho embaixo
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={appearance.showShortcutHints}
+                  aria-labelledby="shortcut-hints-label"
+                  onClick={() =>
+                    onChangeAppearance({
+                      showShortcutHints: !appearance.showShortcutHints,
+                    })
+                  }
+                  style={
+                    appearance.showShortcutHints
+                      ? {
+                          borderColor: 'var(--vn-accent)',
+                          backgroundColor: 'var(--vn-accent)',
+                        }
+                      : undefined
+                  }
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150 ${
+                    appearance.showShortcutHints
+                      ? ''
+                      : 'border-[var(--vn-border)] bg-[var(--vn-card)]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-150 ${
+                      appearance.showShortcutHints
+                        ? 'translate-x-5.5'
+                        : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
             </div>
 
             <div className="border-t border-[var(--vn-border-subtle)] pt-3">

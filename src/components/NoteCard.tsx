@@ -32,6 +32,7 @@ interface NoteCardProps {
   searchQuery: string;
   activeTag: string | null;
   folders?: NoteFolder[];
+  principalName?: string;
   appearance?: AppearanceSettings;
   isDragged?: boolean;
   dropPosition?: 'before' | 'after' | null;
@@ -107,6 +108,7 @@ export function NoteCard({
   searchQuery,
   activeTag,
   folders = [],
+  principalName = 'Principal',
   appearance = DEFAULT_APPEARANCE,
   isDragged = false,
   dropPosition = null,
@@ -747,13 +749,13 @@ export function NoteCard({
                 aria-expanded={isFolderMenuOpen}
                 aria-label={
                   currentFolder
-                    ? `Pasta: ${currentFolder.name}. Clique para mover`
-                    : 'Mover nota para pasta'
+                    ? `Guia: ${currentFolder.name}. Clique para mover`
+                    : 'Mover nota para outra guia'
                 }
                 title={
                   currentFolder
-                    ? `Pasta: ${currentFolder.name}`
-                    : 'Mover para pasta'
+                    ? `Guia: ${currentFolder.name}`
+                    : 'Mover para outra guia'
                 }
                 style={currentFolder ? { color: 'var(--vn-accent)' } : undefined}
                 className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors duration-150 ${
@@ -768,9 +770,36 @@ export function NoteCard({
               {isFolderMenuOpen && (
                 <div
                   role="menu"
-                  aria-label="Escolher pasta da nota"
+                  aria-label="Mover nota para guia"
                   className="vn-animate-fade-up absolute top-full right-0 z-30 mt-1 w-44 overflow-hidden rounded-xl border border-[var(--vn-border)] bg-[var(--vn-bg)] p-1 shadow-2xl shadow-black/50"
                 >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onMoveToFolder(note.id, undefined);
+                      setIsFolderMenuOpen(false);
+                    }}
+                    style={
+                      !note.folderId
+                        ? {
+                            backgroundColor: 'var(--vn-accent-soft)',
+                            color: 'var(--vn-accent)',
+                          }
+                        : undefined
+                    }
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors duration-150 ${
+                      !note.folderId
+                        ? ''
+                        : 'text-[var(--vn-text)] hover:bg-[var(--vn-card)]'
+                    }`}
+                  >
+                    <span className="truncate">{principalName}</span>
+                    {!note.folderId && (
+                      <CheckIcon className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                  </button>
+
                   {folders.map((folder) => {
                     const isCurrent = note.folderId === folder.id;
                     return (
@@ -804,21 +833,6 @@ export function NoteCard({
                       </button>
                     );
                   })}
-
-                  {note.folderId && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        onMoveToFolder(note.id, undefined);
-                        setIsFolderMenuOpen(false);
-                      }}
-                      className="mt-0.5 flex w-full items-center gap-1.5 border-t border-[var(--vn-border-subtle)] px-2.5 pt-2 pb-1.5 text-left text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:text-[var(--vn-text)]"
-                    >
-                      <CloseIcon className="h-3.5 w-3.5 shrink-0" />
-                      <span>Remover da pasta</span>
-                    </button>
-                  )}
                 </div>
               )}
             </div>

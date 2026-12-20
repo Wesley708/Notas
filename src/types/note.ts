@@ -1,7 +1,5 @@
 export type SpeechLanguage = 'pt-BR' | 'en-US' | 'es-ES';
 
-export type NoteFilter = 'all' | 'pinned' | 'today';
-
 export type FontFamilyId =
   | 'poppins'
   | 'inter'
@@ -49,10 +47,31 @@ export interface AppearanceSettings {
   themeId: ThemePresetId;
   bgColor: string;
   cardBgColor: string;
+  tabBarBgColor: string;
+  inputBgColor: string;
   borderColor: string;
   accentColor: string;
   textColor: string;
   mutedTextColor: string;
+  principalTabName: string;
+  tabHeight: number;
+  tabPaddingX: number;
+  tabFontSize: number;
+  tabRadius: number;
+  tabGap: number;
+  tabMaxWidth: number;
+  searchHeight: number;
+  searchWidthPercent: number;
+  searchRadius: number;
+  searchFontSize: number;
+  topSectionPaddingY: number;
+  composerMinHeight: number;
+  composerWidthPercent: number;
+  composerRadius: number;
+  composerFontSize: number;
+  micButtonSize: number;
+  bottomBarPaddingY: number;
+  showShortcutHints: boolean;
 }
 
 export interface NoteFolder {
@@ -111,10 +130,31 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   themeId: 'graphite',
   bgColor: '#161A1D',
   cardBgColor: '#1E2429',
+  tabBarBgColor: '#121619',
+  inputBgColor: '#1E2429',
   borderColor: '#2E363E',
   accentColor: '#19B57A',
   textColor: '#ECF1F4',
   mutedTextColor: '#8B96A1',
+  principalTabName: 'Principal',
+  tabHeight: 36,
+  tabPaddingX: 14,
+  tabFontSize: 12,
+  tabRadius: 12,
+  tabGap: 4,
+  tabMaxWidth: 150,
+  searchHeight: 44,
+  searchWidthPercent: 100,
+  searchRadius: 12,
+  searchFontSize: 14,
+  topSectionPaddingY: 14,
+  composerMinHeight: 48,
+  composerWidthPercent: 100,
+  composerRadius: 16,
+  composerFontSize: 15,
+  micButtonSize: 48,
+  bottomBarPaddingY: 10,
+  showShortcutHints: true,
 };
 
 export const DEFAULT_SETTINGS: VozNotaSettings = {

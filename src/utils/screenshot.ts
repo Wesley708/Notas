@@ -7,10 +7,6 @@ export interface CapturedScreenFrame {
   height: number;
 }
 
-export type ScreenCaptureResult =
-  | { ok: true; frame: CapturedScreenFrame }
-  | { ok: false; reason: 'cancelled' | 'blocked' | 'unsupported' | 'error'; message?: string };
-
 export interface CropRect {
   x: number;
   y: number;
@@ -18,205 +14,8 @@ export interface CropRect {
   height: number;
 }
 
-const MAX_SAVED_DIMENSION = 1280;
-const SAVED_JPEG_QUALITY = 0.82;
-
-function waitForRenderedFrame(video: HTMLVideoElement): Promise<void> {
-  return new Promise((resolve) => {
-    const finish = () => {
-      window.requestAnimationFrame(() => {
-        window.requestAnimationFrame(() => resolve());
-      });
-    };
-
-    if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
-      finish();
-      return;
-    }
-
-    const onLoaded = () => {
-      video.removeEventListener('loadeddata', onLoaded);
-      finish();
-    };
-    video.addEventListener('loadeddata', onLoaded);
-    window.setTimeout(() => {
-      video.removeEventListener('loadeddata', onLoaded);
-      resolve();
-    }, 600);
-  });
-}
-
-function stopStream(stream: MediaStream | null) {
-  if (!stream) {
-    return;
-  }
-  for (const track of stream.getTracks()) {
-    try {
-      track.stop();
-    } catch {
-      // Ignora erro ao encerrar track
-    }
-  }
-}
-
-function isDisplayCaptureDisallowedByPolicy(): boolean {
-  if (typeof document === 'undefined') {
-    return false;
-  }
-  const docWithPolicy = document as Document & {
-    permissionsPolicy?: { allowsFeature?: (feature: string) => boolean };
-    featurePolicy?: { allowsFeature?: (feature: string) => boolean };
-  };
-  const policy = docWithPolicy.permissionsPolicy ?? docWithPolicy.featurePolicy;
-  if (policy && typeof policy.allowsFeature === 'function') {
-    try {
-      return !policy.allowsFeature('display-capture');
-    } catch {
-      return false;
-    }
-  }
-  return false;
-}
-
-/**
- * Captura um frame único da aba, janela ou tela usando getDisplayMedia e encerra o stream imediatamente.
- */
-export async function captureScreenFrame(): Promise<ScreenCaptureResult> {
-  if (
-    typeof navigator === 'undefined' ||
-    !navigator.mediaDevices ||
-    typeof navigator.mediaDevices.getDisplayMedia !== 'function'
-  ) {
-    return {
-      ok: false,
-      reason: 'unsupported',
-    };
-  }
-
-  if (isDisplayCaptureDisallowedByPolicy()) {
-    return {
-      ok: false,
-      reason: 'blocked',
-    };
-  }
-
-  let stream: MediaStream | null = null;
-
-  try {
-    try {
-      stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: 15, max: 30 } },
-        audio: false,
-      });
-    } catch (innerError) {
-      const name = innerError instanceof DOMException ? innerError.name : '';
-      if (name === 'OverconstrainedError' || name === 'TypeError') {
-        stream = await navigator.mediaDevices.getDisplayMedia({
-          video: true,
-          audio: false,
-        });
-      } else {
-        throw innerError;
-      }
-    }
-
-    const video = document.createElement('video');
-    video.srcObject = stream;
-    video.muted = true;
-    video.playsInline = true;
-
-    try {
-      await video.play();
-    } catch {
-      // Alguns navegadores ainda entregam metadata sem precisar de play explícito
-    }
-
-    await waitForRenderedFrame(video);
-
-    const width = video.videoWidth;
-    const height = video.videoHeight;
-
-    if (!width || !height) {
-      return {
-        ok: false,
-        reason: 'error',
-        message: 'Não foi possível capturar a imagem da tela. Tente novamente.',
-      };
-    }
-
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      return {
-        ok: false,
-        reason: 'error',
-        message: 'Navegador sem suporte a canvas para processar o print.',
-      };
-    }
-
-    ctx.drawImage(video, 0, 0, width, height);
-    const dataUrl = canvas.toDataURL('image/png');
-
-    return {
-      ok: true,
-      frame: { dataUrl, width, height },
-    };
-  } catch (err) {
-    const errorName = err instanceof DOMException ? err.name : '';
-    const errorMsg = err instanceof Error ? err.message.toLowerCase() : '';
-
-    if (errorName === 'NotAllowedError') {
-      const inIframe = (() => {
-        try {
-          return window.self !== window.top;
-        } catch {
-          return true;
-        }
-      })();
-      if (
-        errorMsg.includes('permissions policy') ||
-        errorMsg.includes('disallowed') ||
-        errorMsg.includes('document') ||
-        errorMsg.includes('feature') ||
-        (inIframe && !errorMsg.includes('permission denied by user'))
-      ) {
-        return {
-          ok: false,
-          reason: 'blocked',
-          message:
-            'Captura bloqueada neste preview. Abra em nova aba ou cole um print para recortar.',
-        };
-      }
-      return {
-        ok: false,
-        reason: 'cancelled',
-      };
-    }
-
-    if (errorName === 'AbortError') {
-      return { ok: false, reason: 'cancelled' };
-    }
-
-    if (errorName === 'SecurityError') {
-      return {
-        ok: false,
-        reason: 'blocked',
-        message:
-          'Captura bloqueada neste preview. Abra o app em nova aba ou use Print Screen + Ctrl+V.',
-      };
-    }
-
-    return {
-      ok: false,
-      reason: 'error',
-      message: 'Não foi possível iniciar o print. Use Print Screen + Ctrl+V.',
-    };
-  } finally {
-    stopStream(stream);
-  }
-}
+const MAX_SAVED_DIMENSION = 1440;
+const SAVED_JPEG_QUALITY = 0.88;
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -243,7 +42,7 @@ function readBlobAsDataUrl(blob: Blob): Promise<string> {
 }
 
 /**
- * Converte uma imagem (colada ou selecionada) em frame pronto para o recortador de print.
+ * Converte uma imagem (colada ou selecionada) em frame pronto para o recortador.
  */
 export async function blobToScreenFrame(blob: Blob): Promise<CapturedScreenFrame> {
   const dataUrl = await readBlobAsDataUrl(blob);
@@ -268,42 +67,56 @@ function collectSameOriginCss(): string {
         chunks.push(rule.cssText);
       }
     } catch {
-      // Ignora folhas de estilo sem acesso CORS
+      // Ignora folhas de estilo externas sem acesso CORS
     }
   }
   return chunks.join('\n');
 }
 
 /**
- * Captura a interface atual do aplicativo em um frame PNG para recorte dentro do próprio app.
+ * Captura a interface HTML atual do aplicativo em um frame PNG fiel ao tema e layout atuais.
  */
 export async function captureAppViewport(
   rootElement: HTMLElement,
-): Promise<CapturedScreenFrame> {
+): Promise<{ frame: CapturedScreenFrame; cssWidth: number; cssHeight: number }> {
   const rect = rootElement.getBoundingClientRect();
   const width = Math.max(1, Math.round(rect.width));
   const height = Math.max(1, Math.round(rect.height));
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-  const clone = rootElement.cloneNode(true) as HTMLElement;
+  const rootComputed = window.getComputedStyle(rootElement);
+  const bgColor = rootComputed.backgroundColor || '#161A1D';
+  const textColor = rootComputed.color || '#ECF1F4';
 
-  // Remove barras auxiliares marcadas para não aparecerem no print
+  const clone = rootElement.cloneNode(true) as HTMLElement;
+  clone.style.width = `${width}px`;
+  clone.style.height = `${height}px`;
+  clone.style.minHeight = `${height}px`;
+  clone.style.maxHeight = `${height}px`;
+  clone.style.margin = '0';
+
+  // Remove overlays auxiliares marcados para não aparecerem no print
   for (const ignored of Array.from(
     clone.querySelectorAll('[data-print-ignore="true"]'),
   )) {
     ignored.remove();
   }
 
-  // Sincroniza textos digitados em textareas e inputs no clone
+  // Sincroniza texto e altura exata de textareas no clone
   const sourceTextareas = Array.from(rootElement.querySelectorAll('textarea'));
   const cloneTextareas = Array.from(clone.querySelectorAll('textarea'));
   sourceTextareas.forEach((src, index) => {
     const target = cloneTextareas[index];
     if (target) {
       target.textContent = src.value;
+      const box = src.getBoundingClientRect();
+      if (box.height > 0) {
+        target.style.height = `${box.height}px`;
+      }
     }
   });
 
+  // Sincroniza valores digitados em inputs no clone
   const sourceInputs = Array.from(rootElement.querySelectorAll('input'));
   const cloneInputs = Array.from(clone.querySelectorAll('input'));
   sourceInputs.forEach((src, index) => {
@@ -319,6 +132,7 @@ export async function captureAppViewport(
   sourceScrolls.forEach((src, index) => {
     const target = cloneScrolls[index] as HTMLElement | undefined;
     if (target && src.scrollTop > 0) {
+      target.style.overflow = 'hidden';
       const inner = target.firstElementChild as HTMLElement | null;
       if (inner) {
         inner.style.transform = `translateY(-${src.scrollTop}px)`;
@@ -332,7 +146,7 @@ export async function captureAppViewport(
   const svgMarkup = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">`,
     `<foreignObject width="100%" height="100%">`,
-    `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${width}px;height:${height}px;background:#161A1D;overflow:hidden;">`,
+    `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${width}px;height:${height}px;background:${bgColor};color:${textColor};overflow:hidden;">`,
     `<style>${cssText}</style>`,
     serializedClone,
     `</div>`,
@@ -352,23 +166,28 @@ export async function captureAppViewport(
   }
 
   ctx.scale(dpr, dpr);
-  ctx.fillStyle = '#161A1D';
+  ctx.fillStyle = bgColor;
   ctx.fillRect(0, 0, width, height);
   ctx.drawImage(img, 0, 0, width, height);
 
   return {
-    dataUrl: canvas.toDataURL('image/png'),
-    width: canvas.width,
-    height: canvas.height,
+    frame: {
+      dataUrl: canvas.toDataURL('image/png'),
+      width: canvas.width,
+      height: canvas.height,
+    },
+    cssWidth: width,
+    cssHeight: height,
   };
 }
 
 /**
- * Recorta (ou usa a tela inteira) e compacta o print para JPEG leve caber no localStorage.
+ * Recorta (ou usa a tela inteira) e compacta o print em JPEG leve para salvar localmente.
  */
 export async function finalizeScreenshot(
   frame: CapturedScreenFrame,
   crop: CropRect | null,
+  fallbackBg = '#1E2429',
 ): Promise<NoteImage> {
   const img = await loadImage(frame.dataUrl);
 
@@ -401,7 +220,7 @@ export async function finalizeScreenshot(
     throw new Error('Falha ao gerar imagem recortada.');
   }
 
-  ctx.fillStyle = '#1E2429';
+  ctx.fillStyle = fallbackBg;
   ctx.fillRect(0, 0, outWidth, outHeight);
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outWidth, outHeight);
 
