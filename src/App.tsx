@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ClipboardIcon,
-  CloseIcon,
   ImageIcon,
-  MenuIcon,
   MicIcon,
-  SearchIcon,
 } from './components/Icons';
-import { ActiveTabId, DesktopSidebar } from './components/DesktopSidebar';
+import { ActiveTabId, ChromeTabBar } from './components/ChromeTabBar';
 import { ImageLightbox } from './components/ImageLightbox';
 import { NoteCard } from './components/NoteCard';
 import { QuickCaptureDock } from './components/QuickCaptureDock';
@@ -65,7 +62,6 @@ export default function App() {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(
     null,
   );
-  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const appRootRef = useRef<HTMLDivElement>(null);
   const imageFileInputRef = useRef<HTMLInputElement>(null);
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
@@ -1361,6 +1357,19 @@ export default function App() {
         return;
       }
 
+      // Backspace durante a gravação ou pausa: apaga a última palavra transcrita
+      if (
+        event.key === 'Backspace' &&
+        !event.altKey &&
+        (isVoiceSessionActive || hasPendingVoiceDraft) &&
+        !isEditingVoiceDraft &&
+        !isEditableElement(event.target)
+      ) {
+        event.preventDefault();
+        speech.deleteLastWord();
+        return;
+      }
+
       // Guard preparado para ignorar atalhos futuros de letra simples em campos de texto
       if (isEditableElement(event.target)) {
         return;
@@ -1383,6 +1392,7 @@ export default function App() {
     isSettingsOpen,
     isVoiceSessionActive,
     lightboxImage,
+    speech,
     startVoiceFromGesture,
   ]);
 
@@ -1447,7 +1457,7 @@ export default function App() {
     <div
       ref={appRootRef}
       style={getAppearanceCssVars(store.settings.appearance)}
-      className="relative flex h-dvh w-full overflow-hidden bg-[var(--vn-bg)] text-[var(--vn-text)] transition-colors duration-150"
+      className="relative flex h-dvh w-full flex-col overflow-hidden bg-[var(--vn-bg)] text-[var(--vn-text)] transition-colors duration-150"
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -1517,107 +1527,176 @@ export default function App() {
         </div>
       )}
 
-      {/* Barra lateral estilo aplicativo desktop */}
-      <DesktopSidebar
+      {/* Menu superior unificado: marca + busca + ajustes e guias espaçosas */}
+      <ChromeTabBar
         tabs={folders}
         activeTabId={activeTabId}
         principalName={store.settings.appearance.principalTabName}
         principalCount={principalCount}
         tabCounts={tabCounts}
-        availableTags={availableTags}
-        activeTag={activeTag}
         isDraggingNote={draggedNoteId !== null}
         appearance={store.settings.appearance}
-        mobileOpen={isMobileSidebarOpen}
-        onCloseMobile={() => setIsMobileSidebarOpen(false)}
+        searchQuery={searchQuery}
+        searchInputRef={searchInputRef}
+        onSearchChange={setSearchQuery}
         onSelectTab={setActiveTabId}
         onCreateTab={handleCreateTab}
         onRenamePrincipal={handleRenamePrincipalTab}
         onRenameTab={handleRenameTab}
         onDeleteTab={handleDeleteTab}
         onDropNoteOnTab={handleMoveNoteToFolder}
-        onSelectTag={handleTagClick}
-        onClearTag={() => setActiveTag(null)}
         onOpenSettings={() => setIsSettingsOpen(true)}
       />
 
       {/* Área de trabalho principal */}
-      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Cabeçalho compacto da guia atual + busca sempre à mão */}
-        <header
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        {/* Área central rolável com as notas + avisos flutuando logo acima da barra fixa inferior */}
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+          <main className="vn-scroll flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+            <div className="mx-auto flex w-full max-w-[880px] flex-col gap-5 pb-6">
+              {availableTags.length > 0 && (
+                <div
+                  role="group"
+                  aria-label="Filtrar por tag"
+                  className="vn-no-scrollbar flex items-center gap-4 overflow-x-auto pb-1"
+                >
+                  {availableTags.map((tag) => {
+                    const selected = activeTag === tag;
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => handleTagClick(tag)}
+                        aria-pressed={selected}
+                        style={
+                          selected ? { color: 'var(--vn-accent)' } : undefined
+                        }
+                        className={`shrink-0 text-xs transition-colors duration-150 whitespace-nowrap ${
+                          selected
+                            ? 'font-semibold underline underline-offset-4'
+                            : 'font-medium text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
+                        }`}
+                      >
+                        {tag}
+                      </button>
+                    );
+                  })}
+                  {activeTag && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTag(null)}
+                      className="shrink-0 text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:text-[var(--vn-text)] whitespace-nowrap"
+                    >
+                      Limpar filtro
+                    </button>
+                  )}
+                </div>
+              )}
+              {folderScopedNotes.length === 0 ? (
+                <div className="flex min-h-[220px] flex-col items-center justify-center rounded-xl border border-dashed border-[var(--vn-border)] px-6 py-10 text-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] text-[var(--vn-accent)]">
+                    <MicIcon className="h-5 w-5" />
+                  </div>
+                  <h2 className="mt-4 text-sm font-semibold text-[var(--vn-text)]">
+                    {activeTabId === 'principal'
+                      ? 'Nenhuma nota por aqui ainda'
+                      : 'Esta guia está vazia'}
+                  </h2>
+                  <p className="mt-1 max-w-sm text-xs leading-relaxed text-[var(--vn-muted)]">
+                    Digite na caixa abaixo, cole uma imagem com Ctrl+V ou clique
+                    em Gravar para ditar sua primeira nota.
+                  </p>
+                </div>
+              ) : visibleNotes.length === 0 ? (
+                <div className="flex min-h-[200px] flex-col items-center justify-center rounded-xl border border-dashed border-[var(--vn-border)] px-6 py-10 text-center">
+                  <h2 className="text-sm font-semibold text-[var(--vn-text)]">
+                    {searchQuery.trim()
+                      ? `Nenhuma nota encontrada para “${searchQuery.trim()}”`
+                      : 'Nenhuma nota encontrada'}
+                  </h2>
+                  <p className="mt-1 max-w-sm text-xs text-[var(--vn-muted)]">
+                    Tente mudar a busca ou remover o filtro selecionado.
+                  </p>
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      onClick={handleClearFilters}
+                      className="mt-4 min-h-[36px] rounded-lg border border-[var(--vn-border)] bg-[var(--vn-card)] px-4 text-xs font-medium text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:text-[var(--vn-accent)]"
+                    >
+                      Limpar filtros
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div
+                  style={{ gap: `${store.settings.appearance.cardGap}px` }}
+                  className="flex flex-col"
+                >
+                  {visibleNotes.map((note) => (
+                    <NoteCard
+                      key={note.id}
+                      note={note}
+                      searchQuery={searchQuery}
+                      activeTag={activeTag}
+                      folders={folders}
+                      appearance={store.settings.appearance}
+                      isDragged={draggedNoteId === note.id}
+                      dropPosition={
+                        dropTarget?.id === note.id ? dropTarget.position : null
+                      }
+                      isSpeaking={speechSynth.speakingNoteId === note.id}
+                      onSaveEdit={handleSaveEditNote}
+                      onTogglePin={handleTogglePinNote}
+                      onDelete={handleDeleteNote}
+                      onCut={handleCutNote}
+                      onTagClick={handleTagClick}
+                      onPreviewImage={setLightboxImage}
+                      onToggleSpeak={speechSynth.toggleSpeakNote}
+                      onCopyError={showNotice}
+                      onDragStartNote={handleDragStartNote}
+                      onDragEndNote={handleDragEndNote}
+                      onDragOverNote={handleDragOverNote}
+                      onDragLeaveNote={handleDragLeaveNote}
+                      onDropOnNote={handleReorderNote}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </main>
+
+          {/* Toast flutuante de exclusão/recorte reversível (5 segundos) */}
+          <UndoDeleteToast
+            visible={pendingDeleteId !== null}
+            onUndo={handleUndoDelete}
+            bottomOffsetClass="bottom-4"
+            message={
+              pendingDeleteReason === 'cut' ? 'Nota recortada' : 'Nota excluída'
+            }
+          />
+
+          {/* Aviso flutuante temporário */}
+          {notice && pendingDeleteId === null && (
+            <div
+              data-print-ignore="true"
+              role="status"
+              aria-live="polite"
+              className="pointer-events-none absolute right-4 bottom-4 left-4 z-30 flex justify-center sm:right-6 sm:left-6"
+            >
+              <div className="vn-animate-fade-up max-w-md rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-4 py-2.5 text-center text-xs font-medium text-[var(--vn-text)] shadow-xl shadow-black/40">
+                {notice}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Barra fixa inferior de criação e gravação */}
+        <footer
           data-print-ignore="true"
-          className="shrink-0 border-b border-[var(--vn-border-subtle)] px-4 py-3 sm:px-6"
+          style={{ backgroundColor: 'var(--vn-tabbar-bg)' }}
+          className="shrink-0 border-t border-[var(--vn-border-subtle)] px-4 py-3 sm:px-6"
         >
-          <div className="mx-auto flex w-full max-w-[820px] items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setIsMobileSidebarOpen(true)}
-                aria-label="Abrir guias e tags"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--vn-border)] bg-[var(--vn-card)] text-[var(--vn-muted)] transition-colors duration-150 hover:text-[var(--vn-text)] md:hidden"
-              >
-                <MenuIcon className="h-4 w-4" />
-              </button>
-
-              <h1 className="truncate text-base font-semibold tracking-tight text-[var(--vn-text)]">
-                {activeFolderName}
-              </h1>
-
-              <span className="shrink-0 text-xs text-[var(--vn-muted)] tabular-nums whitespace-nowrap">
-                {formatNoteCount(folderScopedNotes.length)}
-              </span>
-
-              {activeTag && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTag(null)}
-                  title="Remover filtro de tag"
-                  style={{
-                    backgroundColor: 'var(--vn-accent-soft)',
-                    color: 'var(--vn-accent)',
-                  }}
-                  className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium transition-opacity duration-150 hover:opacity-85 whitespace-nowrap"
-                >
-                  <span>{activeTag}</span>
-                  <CloseIcon className="h-3 w-3" />
-                </button>
-              )}
-            </div>
-
-            <div className="relative w-44 shrink-0 sm:w-64 md:w-72">
-              <SearchIcon className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--vn-muted)]" />
-              <input
-                ref={searchInputRef}
-                type="search"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Buscar notas..."
-                aria-label="Buscar notas"
-                style={{
-                  height: `${Math.min(44, Math.max(34, store.settings.appearance.searchHeight))}px`,
-                  borderRadius: `${store.settings.appearance.searchRadius}px`,
-                  fontSize: `${store.settings.appearance.searchFontSize}px`,
-                  backgroundColor: 'var(--vn-input-bg)',
-                }}
-                className="w-full border border-[var(--vn-border)] pr-8 pl-9 text-[var(--vn-text)] placeholder:text-[var(--vn-muted)] placeholder:opacity-70 transition-colors duration-150 focus:border-[var(--vn-accent)] focus:outline-none"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Limpar busca"
-                  className="absolute top-1/2 right-1.5 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]"
-                >
-                  <CloseIcon className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-        </header>
-
-        {/* Área central: criação rápida no topo + notas logo abaixo, tudo concentrado */}
-        <main className="vn-scroll flex-1 overflow-y-auto px-4 py-5 sm:px-6">
-          <div className="mx-auto flex w-full max-w-[820px] flex-col gap-5 pb-10">
+          <div className="mx-auto w-full max-w-[880px]">
             <QuickCaptureDock
               appearance={store.settings.appearance}
               draftText={draftText}
@@ -1649,103 +1728,8 @@ export default function App() {
               onRemoveDraftImage={handleRemoveDraftImage}
               onPreviewImage={setLightboxImage}
             />
-
-            {folderScopedNotes.length === 0 ? (
-              <div className="flex min-h-[220px] flex-col items-center justify-center rounded-xl border border-dashed border-[var(--vn-border)] px-6 py-10 text-center">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] text-[var(--vn-accent)]">
-                  <MicIcon className="h-5 w-5" />
-                </div>
-                <h2 className="mt-4 text-sm font-semibold text-[var(--vn-text)]">
-                  {activeTabId === 'principal'
-                    ? 'Nenhuma nota por aqui ainda'
-                    : 'Esta guia está vazia'}
-                </h2>
-                <p className="mt-1 max-w-sm text-xs leading-relaxed text-[var(--vn-muted)]">
-                  Digite na caixa acima, cole uma imagem com Ctrl+V ou clique em
-                  Gravar para ditar sua primeira nota.
-                </p>
-              </div>
-            ) : visibleNotes.length === 0 ? (
-              <div className="flex min-h-[200px] flex-col items-center justify-center rounded-xl border border-dashed border-[var(--vn-border)] px-6 py-10 text-center">
-                <h2 className="text-sm font-semibold text-[var(--vn-text)]">
-                  {searchQuery.trim()
-                    ? `Nenhuma nota encontrada para “${searchQuery.trim()}”`
-                    : 'Nenhuma nota encontrada'}
-                </h2>
-                <p className="mt-1 max-w-sm text-xs text-[var(--vn-muted)]">
-                  Tente mudar a busca ou remover o filtro selecionado.
-                </p>
-                {hasActiveFilters && (
-                  <button
-                    type="button"
-                    onClick={handleClearFilters}
-                    className="mt-4 min-h-[36px] rounded-lg border border-[var(--vn-border)] bg-[var(--vn-card)] px-4 text-xs font-medium text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:text-[var(--vn-accent)]"
-                  >
-                    Limpar filtros
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div
-                style={{ gap: `${store.settings.appearance.cardGap}px` }}
-                className="flex flex-col"
-              >
-                {visibleNotes.map((note) => (
-                  <NoteCard
-                    key={note.id}
-                    note={note}
-                    searchQuery={searchQuery}
-                    activeTag={activeTag}
-                    folders={folders}
-                    appearance={store.settings.appearance}
-                    isDragged={draggedNoteId === note.id}
-                    dropPosition={
-                      dropTarget?.id === note.id ? dropTarget.position : null
-                    }
-                    isSpeaking={speechSynth.speakingNoteId === note.id}
-                    onSaveEdit={handleSaveEditNote}
-                    onTogglePin={handleTogglePinNote}
-                    onDelete={handleDeleteNote}
-                    onCut={handleCutNote}
-                    onTagClick={handleTagClick}
-                    onPreviewImage={setLightboxImage}
-                    onToggleSpeak={speechSynth.toggleSpeakNote}
-                    onCopyError={showNotice}
-                    onDragStartNote={handleDragStartNote}
-                    onDragEndNote={handleDragEndNote}
-                    onDragOverNote={handleDragOverNote}
-                    onDragLeaveNote={handleDragLeaveNote}
-                    onDropOnNote={handleReorderNote}
-                  />
-                ))}
-              </div>
-            )}
           </div>
-        </main>
-
-        {/* Toast flutuante de exclusão reversível (5 segundos) */}
-        <UndoDeleteToast
-          visible={pendingDeleteId !== null}
-          onUndo={handleUndoDelete}
-          bottomOffsetClass="bottom-5"
-          message={
-            pendingDeleteReason === 'cut' ? 'Nota recortada' : 'Nota excluída'
-          }
-        />
-
-        {/* Aviso flutuante temporário */}
-        {notice && pendingDeleteId === null && (
-          <div
-            data-print-ignore="true"
-            role="status"
-            aria-live="polite"
-            className="pointer-events-none absolute right-4 bottom-5 left-4 z-30 flex justify-center sm:right-6 sm:left-6"
-          >
-            <div className="vn-animate-fade-up max-w-md rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-4 py-2.5 text-center text-xs font-medium text-[var(--vn-text)] shadow-xl shadow-black/40">
-              {notice}
-            </div>
-          </div>
-        )}
+        </footer>
       </div>
 
       {/* Modal de Configurações sobreposto */}

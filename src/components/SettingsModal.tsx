@@ -319,7 +319,7 @@ export function SettingsModal({
   }[] = [
     { key: 'bgColor', label: 'Fundo principal' },
     { key: 'cardBgColor', label: 'Fundo das notas' },
-    { key: 'tabBarBgColor', label: 'Barra lateral' },
+    { key: 'tabBarBgColor', label: 'Barra de guias' },
     { key: 'inputBgColor', label: 'Busca e nova nota' },
     { key: 'borderColor', label: 'Bordas' },
     { key: 'accentColor', label: 'Cor destaque' },
@@ -1005,34 +1005,40 @@ export function SettingsModal({
                 borderColor: appearance.borderColor,
                 fontFamily: getFontFamilyStack(appearance.fontFamily),
               }}
-              className="flex overflow-hidden rounded-xl border transition-colors duration-150"
+              className="flex flex-col overflow-hidden rounded-xl border transition-colors duration-150"
             >
-              {/* Barra lateral */}
+              {/* Barra de guias superior */}
               <div
                 style={{
                   backgroundColor: appearance.tabBarBgColor,
                   borderColor: appearance.borderColor,
                 }}
-                className="w-28 shrink-0 border-r p-2.5 space-y-1.5"
+                className="flex items-end gap-1.5 border-b px-2.5 pt-2"
               >
-                <div
+                <span
                   style={{ color: appearance.textColor }}
-                  className="text-[11px] font-semibold"
+                  className="mb-1.5 mr-2 text-[11px] font-semibold"
                 >
                   VozNota
-                </div>
+                </span>
                 <div
                   style={{
-                    backgroundColor: appearance.cardBgColor,
+                    backgroundColor: appearance.bgColor,
+                    borderColor: appearance.borderColor,
                     color: appearance.textColor,
                   }}
-                  className="truncate rounded-md px-2 py-1 text-[11px] font-medium"
+                  className="relative -mb-px truncate rounded-t-md border border-b-0 px-2.5 py-1 text-[11px] font-semibold"
                 >
+                  <span
+                    aria-hidden="true"
+                    style={{ backgroundColor: appearance.accentColor }}
+                    className="absolute top-0 right-1.5 left-1.5 h-[2px] rounded-b-full"
+                  />
                   {appearance.principalTabName}
                 </div>
                 <div
                   style={{ color: appearance.mutedTextColor }}
-                  className="truncate rounded-md px-2 py-1 text-[11px]"
+                  className="truncate rounded-t-md px-2 py-1 text-[11px]"
                 >
                   Guia 2
                 </div>
@@ -1098,7 +1104,7 @@ export function SettingsModal({
             {/* 1. Nome da guia principal */}
             <div className="space-y-3 border-t border-[var(--vn-border-subtle)] pt-4">
               <h3 className="text-xs font-semibold tracking-wide text-[var(--vn-muted)] uppercase">
-                Barra lateral · Guias
+                Barra superior · Guias
               </h3>
               <div>
                 <label

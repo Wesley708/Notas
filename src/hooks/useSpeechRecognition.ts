@@ -84,6 +84,7 @@ export interface UseSpeechRecognitionReturn {
   cancel: () => void;
   resetBuffers: () => void;
   setDraftText: (text: string) => void;
+  deleteLastWord: () => boolean;
 }
 
 const RESTART_DELAY_MS = 150;
@@ -118,6 +119,8 @@ export function useSpeechRecognition({
   const accumulatedMsRef = useRef(0);
   const activeSegmentStartRef = useRef<number | null>(null);
   const restartTimerRef = useRef<number | null>(null);
+  const softRestartTimerRef = useRef<number | null>(null);
+  const blockActiveResultsRef = useRef(false);
   const blockRestartRef = useRef(false);
   const lastStartTimeRef = useRef<number>(0);
   const rapidEndCountRef = useRef<number>(0);
@@ -139,6 +142,10 @@ export function useSpeechRecognition({
     if (restartTimerRef.current !== null) {
       window.clearTimeout(restartTimerRef.current);
       restartTimerRef.current = null;
+    }
+    if (softRestartTimerRef.current !== null) {
+      window.clearTimeout(softRestartTimerRef.current);
+      softRestartTimerRef.current = null;
     }
   }, []);
 
@@ -180,9 +187,66 @@ export function useSpeechRecognition({
     instance.onend = null;
   }, []);
 
+  const deleteLastWord = useCallback((): boolean => {
+    const full = joinSegments(
+      joinSegments(committedRef.current, sessionFinalRef.current),
+      interimRef.current,
+    );
+    if (!full) {
+      return false;
+    }
+
+    const nextText = full.replace(/\s*\S+\s*$/, '').trim();
+    const hadVolatileText =
+      sessionFinalRef.current.trim().length > 0 ||
+      interimRef.current.trim().length > 0 ||
+      sessionFinalByIndexRef.current.size > 0;
+
+    committedRef.current = nextText;
+    sessionFinalRef.current = '';
+    sessionFinalByIndexRef.current.clear();
+    interimRef.current = '';
+    syncBuffersToState();
+
+    // Reinicia discretamente a instância de reconhecimento quando havia texto recente
+    // para que o navegador não reenvie a palavra apagada no próximo evento onresult
+    if (
+      isRecordingRef.current &&
+      !isPausedRef.current &&
+      (hadVolatileText || blockActiveResultsRef.current)
+    ) {
+      blockActiveResultsRef.current = true;
+      if (softRestartTimerRef.current !== null) {
+        window.clearTimeout(softRestartTimerRef.current);
+      }
+      softRestartTimerRef.current = window.setTimeout(() => {
+        softRestartTimerRef.current = null;
+        if (!isRecordingRef.current || isPausedRef.current) {
+          blockActiveResultsRef.current = false;
+          return;
+        }
+        const stale = recognitionRef.current;
+        recognitionRef.current = null;
+        if (stale) {
+          detachRecognition(stale);
+          try {
+            stale.abort();
+          } catch {
+            // Ignora erro caso já encerrado
+          }
+        }
+        blockActiveResultsRef.current = false;
+        startCycleRef.current();
+      }, 220);
+    }
+
+    return true;
+  }, [detachRecognition, syncBuffersToState]);
+
   const stopInternal = useCallback(
     (shouldAbort: boolean) => {
       clearRestartTimer();
+      blockActiveResultsRef.current = false;
       isRecordingRef.current = false;
       blockRestartRef.current = true;
       setIsRecording(false);
@@ -236,6 +300,9 @@ export function useSpeechRecognition({
     recognition.interimResults = true;
 
     recognition.onresult = (event: SpeechRecognitionEventLike) => {
+      if (blockActiveResultsRef.current) {
+        return;
+      }
       hasShownNoSpeechRef.current = false;
       rapidEndCountRef.current = 0;
 
@@ -565,5 +632,6 @@ export function useSpeechRecognition({
     cancel,
     resetBuffers,
     setDraftText,
+    deleteLastWord,
   };
 }
