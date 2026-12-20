@@ -9,6 +9,7 @@ import {
   SearchIcon,
   SettingsIcon,
 } from './components/Icons';
+import { ActiveFolderFilter, FolderBar } from './components/FolderBar';
 import { ImageLightbox } from './components/ImageLightbox';
 import { InlinePrintBar } from './components/InlinePrintBar';
 import { LiveDraftDrawer } from './components/LiveDraftDrawer';
@@ -25,11 +26,12 @@ import {
   DEFAULT_APPEARANCE,
   Note,
   NoteFilter,
+  NoteFolder,
   NoteImage,
   SpeechLanguage,
   VozNotaStorage,
 } from './types/note';
-import { getFontFamilyStack } from './utils/appearance';
+import { getAppearanceCssVars } from './utils/appearance';
 import {
   dataUrlOrRemoteToBlob,
   extractClipboardImages,
@@ -67,6 +69,7 @@ export default function App() {
   const [store, setStore] = useState<VozNotaStorage>(() => loadStorage());
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<NoteFilter>('all');
+  const [activeFolder, setActiveFolder] = useState<ActiveFolderFilter>('all');
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isEditingVoiceDraft, setIsEditingVoiceDraft] = useState(false);
@@ -96,9 +99,6 @@ export default function App() {
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const pendingDeleteTimerRef = useRef<number | null>(null);
   const pendingDeleteIdRef = useRef<string | null>(null);
-  const [isOnline, setIsOnline] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine : true,
-  );
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
 
@@ -122,20 +122,6 @@ export default function App() {
       );
     }
   }, [showNotice, store]);
-
-  // Monitora conectividade real do navegador para o indicador Online/Offline
-  useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
 
   // Limpa timer pendente de toast ao desmontar
   useEffect(() => {
@@ -219,10 +205,56 @@ export default function App() {
     [pendingDeleteId, store.notes],
   );
 
+  const folders = useMemo(() => store.folders ?? [], [store.folders]);
+
+  const currentCreateFolderId = useMemo(() => {
+    if (activeFolder === 'all' || activeFolder === 'unassigned') {
+      return undefined;
+    }
+    return folders.some((folder) => folder.id === activeFolder)
+      ? activeFolder
+      : undefined;
+  }, [activeFolder, folders]);
+
+  useEffect(() => {
+    if (
+      activeFolder !== 'all' &&
+      activeFolder !== 'unassigned' &&
+      !folders.some((folder) => folder.id === activeFolder)
+    ) {
+      setActiveFolder('all');
+    }
+  }, [activeFolder, folders]);
+
+  const { folderCounts, unassignedCount } = useMemo(() => {
+    const counts: Record<string, number> = {};
+    let unassigned = 0;
+    const validIds = new Set(folders.map((f) => f.id));
+
+    for (const note of activeNotes) {
+      if (note.folderId && validIds.has(note.folderId)) {
+        counts[note.folderId] = (counts[note.folderId] ?? 0) + 1;
+      } else {
+        unassigned += 1;
+      }
+    }
+    return { folderCounts: counts, unassignedCount: unassigned };
+  }, [activeNotes, folders]);
+
+  const folderScopedNotes = useMemo(() => {
+    if (activeFolder === 'all') {
+      return activeNotes;
+    }
+    if (activeFolder === 'unassigned') {
+      return activeNotes.filter((note) => !note.folderId);
+    }
+    return activeNotes.filter((note) => note.folderId === activeFolder);
+  }, [activeFolder, activeNotes]);
+
   const availableTags = useMemo(() => {
     const seen = new Set<string>();
     const tags: string[] = [];
-    for (const note of activeNotes) {
+    for (const note of folderScopedNotes) {
       for (const tag of extractTags(note.text)) {
         if (!seen.has(tag)) {
           seen.add(tag);
@@ -231,7 +263,7 @@ export default function App() {
       }
     }
     return tags;
-  }, [activeNotes]);
+  }, [folderScopedNotes]);
 
   useEffect(() => {
     if (activeTag && !availableTags.includes(activeTag)) {
@@ -247,7 +279,7 @@ export default function App() {
     const now = Date.now();
     const normalizedQuery = normalizeText(searchQuery.trim());
 
-    const filtered = activeNotes.filter((note) => {
+    const filtered = folderScopedNotes.filter((note) => {
       if (activeFilter === 'pinned' && !note.pinned) {
         return false;
       }
@@ -267,7 +299,7 @@ export default function App() {
     });
 
     return sortNotes(filtered);
-  }, [activeNotes, searchQuery, activeFilter, activeTag]);
+  }, [folderScopedNotes, searchQuery, activeFilter, activeTag]);
 
   const storageSizeLabel = useMemo(() => getStorageSizeLabel(store), [store]);
 
@@ -347,8 +379,109 @@ export default function App() {
     setPendingDeleteId(null);
   }, []);
 
+  const handleCreateFolder = useCallback(
+    (rawName: string) => {
+      const trimmed = rawName.trim().slice(0, 40);
+      if (!trimmed) {
+        return;
+      }
+      const existing = folders.find(
+        (folder) => normalizeText(folder.name) === normalizeText(trimmed),
+      );
+      if (existing) {
+        setActiveFolder(existing.id);
+        showNotice(`Pasta "${existing.name}" já existe.`);
+        return;
+      }
+      const newFolder: NoteFolder = {
+        id: createNoteId(),
+        name: trimmed,
+        createdAt: Date.now(),
+      };
+      setStore((prev) => ({
+        ...prev,
+        folders: [...(prev.folders ?? []), newFolder],
+      }));
+      setActiveFolder(newFolder.id);
+      showNotice(`Pasta "${newFolder.name}" criada!`);
+    },
+    [folders, showNotice],
+  );
+
+  const handleRenameFolder = useCallback(
+    (id: string, rawName: string) => {
+      const trimmed = rawName.trim().slice(0, 40);
+      if (!trimmed) {
+        return;
+      }
+      setStore((prev) => ({
+        ...prev,
+        folders: (prev.folders ?? []).map((folder) =>
+          folder.id === id ? { ...folder, name: trimmed } : folder,
+        ),
+      }));
+      showNotice(`Pasta renomeada para "${trimmed}".`);
+    },
+    [showNotice],
+  );
+
+  const handleDeleteFolder = useCallback(
+    (id: string) => {
+      setStore((prev) => ({
+        ...prev,
+        folders: (prev.folders ?? []).filter((folder) => folder.id !== id),
+        notes: prev.notes.map((note) => {
+          if (note.folderId !== id) {
+            return note;
+          }
+          const next = { ...note };
+          delete next.folderId;
+          return next;
+        }),
+      }));
+      setActiveFolder((current) => (current === id ? 'all' : current));
+      showNotice('Pasta removida. Suas notas continuam em "Todas".');
+    },
+    [showNotice],
+  );
+
+  const handleMoveNoteToFolder = useCallback(
+    (noteId: string, folderId: string | undefined) => {
+      setStore((prev) => ({
+        ...prev,
+        notes: prev.notes.map((note) => {
+          if (note.id !== noteId) {
+            return note;
+          }
+          const next: Note = {
+            ...note,
+            updatedAt: Date.now(),
+          };
+          if (folderId) {
+            next.folderId = folderId;
+          } else {
+            delete next.folderId;
+          }
+          return next;
+        }),
+      }));
+
+      if (folderId) {
+        const folderName = folders.find((f) => f.id === folderId)?.name;
+        showNotice(
+          folderName
+            ? `Nota movida para "${folderName}".`
+            : 'Nota movida para a pasta.',
+        );
+      } else {
+        showNotice('Nota removida da pasta.');
+      }
+    },
+    [folders, showNotice],
+  );
+
   const handleImportNotes = useCallback(
-    (incomingNotes: Note[]): number => {
+    (incomingNotes: Note[], incomingFolders?: NoteFolder[]): number => {
       const existingIds = new Set(store.notes.map((note) => note.id));
       const newNotes: Note[] = [];
 
@@ -359,16 +492,30 @@ export default function App() {
         }
       }
 
-      if (newNotes.length > 0) {
+      const existingFolderIds = new Set(
+        (store.folders ?? []).map((folder) => folder.id),
+      );
+      const newFolders: NoteFolder[] = [];
+      for (const folder of incomingFolders ?? []) {
+        if (!existingFolderIds.has(folder.id)) {
+          existingFolderIds.add(folder.id);
+          newFolders.push(folder);
+        }
+      }
+
+      if (newNotes.length > 0 || newFolders.length > 0) {
         setStore((prev) => ({
           ...prev,
+          ...(newFolders.length > 0
+            ? { folders: [...(prev.folders ?? []), ...newFolders] }
+            : {}),
           notes: [...newNotes, ...prev.notes],
         }));
       }
 
       return newNotes.length;
     },
-    [store.notes],
+    [store.folders, store.notes],
   );
 
   const handleDeleteAllNotes = useCallback(() => {
@@ -389,12 +536,14 @@ export default function App() {
   const hasActiveFilters =
     searchQuery.trim().length > 0 ||
     activeFilter !== 'all' ||
-    activeTag !== null;
+    activeTag !== null ||
+    activeFolder !== 'all';
 
   const handleClearFilters = () => {
     setSearchQuery('');
     setActiveFilter('all');
     setActiveTag(null);
+    setActiveFolder('all');
   };
 
   const handleSaveVoiceNote = useCallback(() => {
@@ -421,6 +570,7 @@ export default function App() {
       pinned: false,
       durationSec: finalContent ? durationSec || 1 : null,
       ...(attachedImages.length > 0 ? { images: attachedImages } : {}),
+      ...(currentCreateFolderId ? { folderId: currentCreateFolderId } : {}),
     };
 
     setStore((prev) => ({
@@ -430,6 +580,7 @@ export default function App() {
     playFeedbackSound('save', store.settings.soundFeedback);
     showNotice('Nota de voz salva localmente.');
   }, [
+    currentCreateFolderId,
     draftImages,
     draftText,
     isEditingVoiceDraft,
@@ -557,6 +708,7 @@ export default function App() {
           pinned: false,
           durationSec: null,
           images: processed,
+          ...(currentCreateFolderId ? { folderId: currentCreateFolderId } : {}),
         };
         setStore((prev) => ({
           ...prev,
@@ -579,6 +731,7 @@ export default function App() {
       );
     },
     [
+      currentCreateFolderId,
       draftImages.length,
       draftText,
       hasPendingVoiceDraft,
@@ -608,6 +761,7 @@ export default function App() {
         updatedAt: now,
         pinned: false,
         durationSec: null,
+        ...(currentCreateFolderId ? { folderId: currentCreateFolderId } : {}),
       };
       setStore((prev) => ({
         ...prev,
@@ -616,7 +770,7 @@ export default function App() {
       playFeedbackSound('save', store.settings.soundFeedback);
       showNotice('Texto colado como nota!');
     },
-    [showNotice, store.settings.soundFeedback],
+    [currentCreateFolderId, showNotice, store.settings.soundFeedback],
   );
 
   const handlePasteFromButton = useCallback(async () => {
@@ -781,6 +935,7 @@ export default function App() {
         pinned: false,
         durationSec: null,
         images: [image],
+        ...(currentCreateFolderId ? { folderId: currentCreateFolderId } : {}),
       };
 
       setStore((prev) => ({
@@ -791,7 +946,7 @@ export default function App() {
       playFeedbackSound('save', store.settings.soundFeedback);
       showNotice('Print salvo como nota!');
     },
-    [showNotice, store.settings.soundFeedback],
+    [currentCreateFolderId, showNotice, store.settings.soundFeedback],
   );
 
   // Colar fotos ou texto com Ctrl+V em qualquer área do aplicativo (vira nota imediatamente)
@@ -1189,6 +1344,7 @@ export default function App() {
         pinned: false,
         durationSec: null,
         ...(draftImages.length > 0 ? { images: draftImages } : {}),
+        ...(currentCreateFolderId ? { folderId: currentCreateFolderId } : {}),
       };
 
       setStore((prev) => ({
@@ -1200,7 +1356,7 @@ export default function App() {
       playFeedbackSound('save', store.settings.soundFeedback);
       showNotice('Nota salva localmente.');
     },
-    [draftImages, showNotice, store.settings.soundFeedback],
+    [currentCreateFolderId, draftImages, showNotice, store.settings.soundFeedback],
   );
 
   const handleComposerKeyDown = (
@@ -1368,10 +1524,8 @@ export default function App() {
   return (
     <div
       ref={appRootRef}
-      style={{
-        fontFamily: getFontFamilyStack(store.settings.appearance.fontFamily),
-      }}
-      className="relative flex h-dvh w-full flex-col overflow-hidden bg-[#161A1D]"
+      style={getAppearanceCssVars(store.settings.appearance)}
+      className="relative flex h-dvh w-full flex-col overflow-hidden bg-[var(--vn-bg)] text-[var(--vn-text)] transition-colors duration-150"
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -1395,25 +1549,25 @@ export default function App() {
           aria-label="Ações rápidas de foto"
           onClick={(event) => event.stopPropagation()}
           style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
-          className="fixed z-50 w-52 overflow-hidden rounded-xl border border-[#2E363E] bg-[#1E2429] p-1.5 shadow-2xl shadow-black/60"
+          className="fixed z-50 w-52 overflow-hidden rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] p-1.5 shadow-2xl shadow-black/60"
         >
           <button
             type="button"
             role="menuitem"
             onClick={() => void handlePasteFromButton()}
-            className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#ECF1F4] transition-colors duration-150 hover:bg-[#112D24] hover:text-[#5EE0AC]"
+            className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-[var(--vn-text)] transition-colors duration-150 hover:bg-[var(--vn-accent-soft)] hover:text-[var(--vn-accent)]"
           >
             <span className="inline-flex items-center gap-2">
               <ClipboardIcon className="h-3.5 w-3.5" />
               Colar
             </span>
-            <span className="text-[11px] text-[#66717C]">Ctrl+V</span>
+            <span className="text-[11px] text-[var(--vn-muted)]">Ctrl+V</span>
           </button>
           <button
             type="button"
             role="menuitem"
             onClick={() => void handleStartScreenshot()}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#A8B2BC] transition-colors duration-150 hover:bg-[#262E36] hover:text-[#ECF1F4]"
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]"
           >
             <ScreenshotIcon className="h-3.5 w-3.5" />
             Tirar print da tela
@@ -1425,7 +1579,7 @@ export default function App() {
               setContextMenu(null);
               openImagePicker(false);
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#A8B2BC] transition-colors duration-150 hover:bg-[#262E36] hover:text-[#ECF1F4]"
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]"
           >
             <ImageIcon className="h-3.5 w-3.5" />
             Adicionar foto...
@@ -1436,81 +1590,76 @@ export default function App() {
       {isDraggingImage && (
         <div
           aria-live="polite"
-          className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#19B57A] bg-[#0E1113]/85 backdrop-blur-xs"
+          className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[var(--vn-accent)] bg-[var(--vn-bg)]/90 backdrop-blur-xs"
         >
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#112D24] text-[#5EE0AC]">
+          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[var(--vn-accent-soft)] text-[var(--vn-accent)]">
             <ImageIcon className="h-8 w-8" />
           </div>
-          <p className="mt-4 text-base font-semibold text-[#ECF1F4]">
+          <p className="mt-4 text-base font-semibold text-[var(--vn-text)]">
             Solte a foto para salvar como nota
           </p>
-          <p className="mt-1 text-xs text-[#8B96A1]">
+          <p className="mt-1 text-xs text-[var(--vn-muted)]">
             A imagem será compactada automaticamente para salvar localmente
           </p>
         </div>
       )}
-        {/* Cabeçalho */}
-        <header className="flex shrink-0 items-center justify-between gap-4 border-b border-[#272D33] px-4 py-3.5 sm:px-6 lg:px-8">
-          <div className="flex min-w-0 items-center gap-3">
-            <h1 className="text-xl font-bold tracking-tight text-[#ECF1F4] whitespace-nowrap shrink-0">
-              VozNota
-            </h1>
-            <span
-              className={`inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
-                isOnline ? 'text-[#19B57A]' : 'text-[#E05252]'
-              }`}
-              role="status"
-              aria-live="polite"
-            >
-              <span
-                aria-hidden="true"
-                className={`h-2 w-2 rounded-full ${
-                  isOnline ? 'bg-[#19B57A]' : 'bg-[#E05252]'
-                }`}
-              />
-              {isOnline ? 'Online' : 'Offline'}
-            </span>
-          </div>
+        <h1 className="sr-only">VozNota</h1>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <PWAInstallButton />
-            <button
-              type="button"
-              onClick={() => setIsSettingsOpen(true)}
-              aria-label="Abrir configurações"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#2E363E] bg-[#1E2429] text-[#A8B2BC] transition-colors duration-150 hover:border-[#3D4752] hover:bg-[#232A30] hover:text-[#ECF1F4]"
-            >
-              <SettingsIcon className="h-5 w-5" />
-            </button>
-          </div>
-        </header>
-
-        {/* Barra de busca, filtros e faixa preparada para #tags */}
+        {/* Barra de busca, configurações, filtros e faixa de #tags */}
         <section
           aria-label="Busca e filtros de notas"
-          className="shrink-0 space-y-3 border-b border-[#272D33] px-4 py-3.5 sm:px-6 lg:px-8"
+          className="shrink-0 space-y-3 border-b border-[var(--vn-border-subtle)] px-4 py-3.5 sm:px-6 lg:px-8"
         >
-          <div className="relative">
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#66717C]" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Buscar notas..."
-              aria-label="Buscar notas"
-              className="w-full rounded-xl border border-[#2E363E] bg-[#1E2429] py-2.5 pr-10 pl-10 text-sm text-[#ECF1F4] placeholder-[#66717C] transition-colors duration-150 hover:border-[#3D4752] focus:border-[#19B57A] focus:outline-none"
-            />
-            {searchQuery && (
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--vn-muted)]" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Buscar notas..."
+                aria-label="Buscar notas"
+                className="h-11 w-full rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] pr-10 pl-10 text-sm text-[var(--vn-text)] placeholder:text-[var(--vn-muted)] placeholder:opacity-70 transition-colors duration-150 focus:border-[var(--vn-accent)] focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Limpar busca"
+                  className="absolute top-1/2 right-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]"
+                >
+                  <CloseIcon className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              <PWAInstallButton />
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Limpar busca"
-                className="absolute top-1/2 right-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#8B96A1] transition-colors duration-150 hover:bg-[#232A30] hover:text-[#ECF1F4]"
+                onClick={() => setIsSettingsOpen(true)}
+                aria-label="Abrir configurações"
+                title="Configurações"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] text-[var(--vn-muted)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:text-[var(--vn-text)]"
               >
-                <CloseIcon className="h-4 w-4" />
+                <SettingsIcon className="h-5 w-5" />
               </button>
-            )}
+            </div>
           </div>
+
+          <FolderBar
+            folders={folders}
+            activeFolder={activeFolder}
+            totalNoteCount={activeNotes.length}
+            unassignedCount={unassignedCount}
+            folderCounts={folderCounts}
+            isDraggingNote={draggedNoteId !== null}
+            onSelectFolder={setActiveFolder}
+            onCreateFolder={handleCreateFolder}
+            onRenameFolder={handleRenameFolder}
+            onDeleteFolder={handleDeleteFolder}
+            onDropNoteOnFolder={handleMoveNoteToFolder}
+          />
 
           <div
             role="tablist"
@@ -1526,10 +1675,19 @@ export default function App() {
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => setActiveFilter(option.id)}
+                  style={
+                    isActive
+                      ? {
+                          borderColor: 'var(--vn-accent)',
+                          backgroundColor: 'var(--vn-accent-soft)',
+                          color: 'var(--vn-accent)',
+                        }
+                      : undefined
+                  }
                   className={`min-h-[38px] rounded-full border px-4 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 ${
                     isActive
-                      ? 'border-[#19B57A] bg-[#112D24] text-[#5EE0AC]'
-                      : 'border-[#2E363E] bg-[#1E2429] text-[#A8B2BC] hover:border-[#3D4752] hover:text-[#ECF1F4]'
+                      ? ''
+                      : 'border-[var(--vn-border)] bg-[var(--vn-card)] text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
                   }`}
                 >
                   {option.label}
@@ -1553,10 +1711,19 @@ export default function App() {
                       type="button"
                       onClick={() => handleTagClick(tag)}
                       aria-pressed={selected}
+                      style={
+                        selected
+                          ? {
+                              borderColor: 'var(--vn-accent)',
+                              backgroundColor: 'var(--vn-accent-soft)',
+                              color: 'var(--vn-accent)',
+                            }
+                          : undefined
+                      }
                       className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 ${
                         selected
-                          ? 'border-[#19B57A] bg-[#112D24] text-[#5EE0AC]'
-                          : 'border-[#2E363E] bg-[#1E2429] text-[#A8B2BC] hover:border-[#3D4752] hover:text-[#ECF1F4]'
+                          ? ''
+                          : 'border-[var(--vn-border)] bg-[var(--vn-card)] text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
                       }`}
                     >
                       {tag}
@@ -1568,7 +1735,7 @@ export default function App() {
               <div className="flex-1" />
             )}
 
-            <span className="shrink-0 text-xs text-[#8B96A1] tabular-nums whitespace-nowrap">
+            <span className="shrink-0 text-xs text-[var(--vn-muted)] tabular-nums whitespace-nowrap">
               {formatNoteCount(visibleNotes.length)}
             </span>
           </div>
@@ -1578,45 +1745,53 @@ export default function App() {
         <main className="vn-scroll flex-1 overflow-y-auto px-4 py-4 sm:px-6 lg:px-8">
           {activeNotes.length === 0 ? (
             <div className="flex h-full min-h-[240px] flex-col items-center justify-center px-4 text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[#2E363E] bg-[#1E2429] text-[#19B57A]">
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--vn-border)] bg-[var(--vn-card)] text-[var(--vn-accent)]">
                 <MicIcon className="h-7 w-7" />
               </div>
-              <h2 className="mt-5 text-base font-semibold text-[#ECF1F4]">
+              <h2 className="mt-5 text-base font-semibold text-[var(--vn-text)]">
                 Sua lista está vazia
               </h2>
-              <p className="mt-1.5 max-w-[320px] text-sm leading-relaxed text-[#8B96A1]">
+              <p className="mt-1.5 max-w-[320px] text-sm leading-relaxed text-[var(--vn-muted)]">
                 Escreva no campo abaixo, cole fotos com Ctrl+V ou toque no
                 microfone para gravar por voz.
               </p>
             </div>
           ) : visibleNotes.length === 0 ? (
             <div className="flex h-full min-h-[220px] flex-col items-center justify-center px-4 text-center">
-              <h2 className="text-base font-semibold text-[#ECF1F4]">
+              <h2 className="text-base font-semibold text-[var(--vn-text)]">
                 {searchQuery.trim()
                   ? `Nenhuma nota encontrada para “${searchQuery.trim()}”`
-                  : 'Nenhuma nota encontrada'}
+                  : currentCreateFolderId
+                    ? 'Esta pasta ainda está vazia'
+                    : 'Nenhuma nota encontrada'}
               </h2>
-              <p className="mt-1.5 max-w-[300px] text-sm text-[#8B96A1]">
-                Tente mudar a busca ou remover o filtro selecionado.
+              <p className="mt-1.5 max-w-[320px] text-sm text-[var(--vn-muted)]">
+                {currentCreateFolderId && !searchQuery.trim() && activeFilter === 'all' && !activeTag
+                  ? 'Crie uma nova nota abaixo ou arraste notas existentes para esta pasta.'
+                  : 'Tente mudar a busca ou remover o filtro selecionado.'}
               </p>
               {hasActiveFilters && (
                 <button
                   type="button"
                   onClick={handleClearFilters}
-                  className="mt-4 min-h-[40px] rounded-xl border border-[#2E363E] bg-[#1E2429] px-4 text-xs font-medium text-[#ECF1F4] transition-colors duration-150 hover:border-[#19B57A] hover:text-[#5EE0AC]"
+                  className="mt-4 min-h-[40px] rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-4 text-xs font-medium text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:text-[var(--vn-accent)]"
                 >
                   Limpar filtros
                 </button>
               )}
             </div>
           ) : (
-            <div className="space-y-3 pb-2">
+            <div
+              style={{ gap: `${store.settings.appearance.cardGap}px` }}
+              className="flex flex-col pb-2"
+            >
               {visibleNotes.map((note) => (
                 <NoteCard
                   key={note.id}
                   note={note}
                   searchQuery={searchQuery}
                   activeTag={activeTag}
+                  folders={folders}
                   appearance={store.settings.appearance}
                   isDragged={draggedNoteId === note.id}
                   dropPosition={
@@ -1627,6 +1802,7 @@ export default function App() {
                   onDelete={handleDeleteNote}
                   onTagClick={handleTagClick}
                   onPreviewImage={setLightboxImage}
+                  onMoveToFolder={handleMoveNoteToFolder}
                   onCopyError={showNotice}
                   onDragStartNote={handleDragStartNote}
                   onDragEndNote={handleDragEndNote}
@@ -1662,7 +1838,7 @@ export default function App() {
                 : 'bottom-28'
             }`}
           >
-            <div className="vn-animate-fade-up max-w-md rounded-xl border border-[#2E363E] bg-[#1E2429]/95 px-4 py-2.5 text-center text-xs font-medium text-[#ECF1F4] shadow-xl shadow-black/40">
+            <div className="vn-animate-fade-up max-w-md rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-4 py-2.5 text-center text-xs font-medium text-[var(--vn-text)] shadow-xl shadow-black/40">
               {notice}
             </div>
           </div>
@@ -1692,11 +1868,11 @@ export default function App() {
 
         {/* Miniaturas das fotos anexadas ao campo de texto fixo */}
         {!showVoiceStrip && draftImages.length > 0 && (
-          <div className="vn-animate-fade-up flex shrink-0 flex-wrap gap-2 border-t border-[#272D33] bg-[#14191C] px-4 pt-2.5 pb-1 sm:px-6 lg:px-8">
+          <div className="vn-animate-fade-up flex shrink-0 flex-wrap gap-2 border-t border-[var(--vn-border-subtle)] bg-[var(--vn-surface-alt)] px-4 pt-2.5 pb-1 sm:px-6 lg:px-8">
             {draftImages.map((image) => (
               <div
                 key={image.id}
-                className="group relative h-16 w-16 overflow-hidden rounded-lg border border-[#2E363E] bg-[#1E2429]"
+                className="group relative h-16 w-16 overflow-hidden rounded-lg border border-[var(--vn-border)] bg-[var(--vn-card)]"
               >
                 <button
                   type="button"
@@ -1750,15 +1926,15 @@ export default function App() {
         ) : (
           <footer
             data-print-ignore="true"
-            className="relative z-10 flex shrink-0 items-end gap-2.5 border-t border-[#272D33] bg-[#161A1D] px-3 py-2.5 sm:px-6 lg:px-8"
+            className="relative z-10 flex shrink-0 items-end gap-2.5 border-t border-[var(--vn-border-subtle)] bg-[var(--vn-bg)] px-3 py-2.5 transition-colors duration-150 sm:px-6 lg:px-8"
           >
-            <div className="flex min-w-0 flex-1 items-end gap-1 rounded-2xl border border-[#2E363E] bg-[#1E2429] px-2 py-1.5 transition-colors duration-150 focus-within:border-[#19B57A]">
+            <div className="flex min-w-0 flex-1 items-end gap-1 rounded-2xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-2 py-1.5 transition-colors duration-150 focus-within:border-[var(--vn-accent)]">
               <button
                 type="button"
                 onClick={() => openImagePicker(draftText.trim().length > 0 || draftImages.length > 0)}
                 aria-label="Adicionar foto do dispositivo"
                 title="Adicionar foto"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#8B96A1] transition-colors duration-150 hover:bg-[#262E36] hover:text-[#5EE0AC]"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-accent)]"
               >
                 <ImageIcon className="h-5 w-5" />
               </button>
@@ -1768,7 +1944,7 @@ export default function App() {
                 onClick={() => void handlePasteFromButton()}
                 aria-label="Colar texto ou foto da área de transferência"
                 title="Colar texto ou foto (Ctrl+V)"
-                className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#8B96A1] transition-colors duration-150 hover:bg-[#262E36] hover:text-[#5EE0AC] sm:flex"
+                className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-accent)] sm:flex"
               >
                 <ClipboardIcon className="h-[18px] w-[18px]" />
               </button>
@@ -1780,10 +1956,18 @@ export default function App() {
                 aria-pressed={isPrintBarOpen}
                 aria-label="Capturar print da tela"
                 title="Tirar print da tela e recortar"
+                style={
+                  isPrintBarOpen
+                    ? {
+                        backgroundColor: 'var(--vn-accent-soft)',
+                        color: 'var(--vn-accent)',
+                      }
+                    : undefined
+                }
                 className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors duration-150 disabled:opacity-50 ${
                   isPrintBarOpen
-                    ? 'bg-[#112D24] text-[#5EE0AC]'
-                    : 'text-[#8B96A1] hover:bg-[#262E36] hover:text-[#5EE0AC]'
+                    ? ''
+                    : 'text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-accent)]'
                 }`}
               >
                 <ScreenshotIcon className="h-[18px] w-[18px]" />
@@ -1801,7 +1985,7 @@ export default function App() {
                 onKeyDown={handleComposerKeyDown}
                 onPaste={handleComposerPaste}
                 placeholder="Escreva uma nota ou cole uma foto (Ctrl+V)..."
-                className="vn-scroll max-h-32 min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[15px] leading-snug text-[#ECF1F4] placeholder-[#66717C] focus:outline-none"
+                className="vn-scroll max-h-32 min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[15px] leading-snug text-[var(--vn-text)] placeholder:text-[var(--vn-muted)] placeholder:opacity-70 focus:outline-none"
               />
             </div>
 
@@ -1811,7 +1995,11 @@ export default function App() {
                 onClick={() => handleSaveTextNote(draftText)}
                 aria-label="Salvar nota"
                 title="Salvar nota (Enter)"
-                className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#19B57A] text-[#071A12] shadow-lg shadow-[#19B57A]/20 transition-all duration-150 hover:bg-[#1FA875] active:scale-95"
+                style={{
+                  backgroundColor: 'var(--vn-accent)',
+                  color: 'var(--vn-accent-ink)',
+                }}
+                className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full shadow-lg transition-all duration-150 hover:opacity-90 active:scale-95"
               >
                 <CheckIcon className="h-6 w-6 stroke-[2.25]" />
               </button>
@@ -1826,7 +2014,11 @@ export default function App() {
                     ? 'Reconhecimento de voz requer Chrome, Brave ou Edge'
                     : 'Toque para gravar ou segure e solte para salvar'
                 }
-                className="relative flex h-12 w-12 shrink-0 touch-none select-none items-center justify-center rounded-full bg-[#19B57A] text-[#071A12] shadow-lg shadow-[#19B57A]/20 transition-all duration-150 hover:bg-[#1FA875] active:scale-95"
+                style={{
+                  backgroundColor: 'var(--vn-accent)',
+                  color: 'var(--vn-accent-ink)',
+                }}
+                className="relative flex h-12 w-12 shrink-0 touch-none select-none items-center justify-center rounded-full shadow-lg transition-all duration-150 hover:opacity-90 active:scale-95"
               >
                 <MicIcon className="h-5 w-5 stroke-[2]" />
               </button>
@@ -1837,14 +2029,14 @@ export default function App() {
         {/* Dicas discretas de atalho apenas no desktop */}
         <div
           aria-hidden="true"
-          className="hidden shrink-0 items-center justify-center bg-[#121619] px-4 py-1.5 text-[11px] text-[#66717C] sm:flex"
+          className="hidden shrink-0 items-center justify-center bg-[var(--vn-surface-alt)] px-4 py-1.5 text-[11px] text-[var(--vn-muted)] sm:flex"
         >
           <span>Enter salvar</span>
-          <span className="mx-2 text-[#3D4752]">•</span>
+          <span className="mx-2 opacity-40">•</span>
           <span>Shift+Enter nova linha</span>
-          <span className="mx-2 text-[#3D4752]">•</span>
+          <span className="mx-2 opacity-40">•</span>
           <span>Ctrl+V colar</span>
-          <span className="mx-2 text-[#3D4752]">•</span>
+          <span className="mx-2 opacity-40">•</span>
           <span>Alt+R gravar</span>
         </div>
 
@@ -1853,6 +2045,7 @@ export default function App() {
         isOpen={isSettingsOpen}
         settings={store.settings}
         notes={activeNotes}
+        folders={folders}
         storageSizeLabel={storageSizeLabel}
         onClose={() => setIsSettingsOpen(false)}
         onChangeLanguage={handleChangeLanguage}

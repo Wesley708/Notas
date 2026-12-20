@@ -1,8 +1,11 @@
+import type { CSSProperties } from 'react';
 import {
   AppearanceSettings,
+  CardShadowStyle,
   DEFAULT_APPEARANCE,
   FontFamilyId,
   FontWeightValue,
+  ThemePresetId,
   TimestampPosition,
 } from '../types/note';
 
@@ -11,6 +14,86 @@ export interface FontOption {
   label: string;
   stack: string;
 }
+
+export interface ThemePreset {
+  id: Exclude<ThemePresetId, 'custom'>;
+  label: string;
+  bgColor: string;
+  cardBgColor: string;
+  borderColor: string;
+  accentColor: string;
+  textColor: string;
+  mutedTextColor: string;
+}
+
+export const THEME_PRESETS: ThemePreset[] = [
+  {
+    id: 'graphite',
+    label: 'Grafite Esmeralda',
+    bgColor: '#161A1D',
+    cardBgColor: '#1E2429',
+    borderColor: '#2E363E',
+    accentColor: '#19B57A',
+    textColor: '#ECF1F4',
+    mutedTextColor: '#8B96A1',
+  },
+  {
+    id: 'midnight',
+    label: 'Meia-Noite Azul',
+    bgColor: '#0D1117',
+    cardBgColor: '#161B22',
+    borderColor: '#2B3440',
+    accentColor: '#3B82F6',
+    textColor: '#F0F6FC',
+    mutedTextColor: '#8B949E',
+  },
+  {
+    id: 'violet',
+    label: 'Roxo Neon',
+    bgColor: '#110E1A',
+    cardBgColor: '#1A1526',
+    borderColor: '#312847',
+    accentColor: '#A855F7',
+    textColor: '#F3EFFB',
+    mutedTextColor: '#9E93B8',
+  },
+  {
+    id: 'amber',
+    label: 'Âmbar Quente',
+    bgColor: '#141210',
+    cardBgColor: '#1E1B18',
+    borderColor: '#363029',
+    accentColor: '#F59E0B',
+    textColor: '#F5F2EB',
+    mutedTextColor: '#A69D8F',
+  },
+  {
+    id: 'rose',
+    label: 'Rosa Cobre',
+    bgColor: '#161114',
+    cardBgColor: '#21191D',
+    borderColor: '#3A2B32',
+    accentColor: '#EC4899',
+    textColor: '#F7EFF3',
+    mutedTextColor: '#AE97A3',
+  },
+  {
+    id: 'light',
+    label: 'Claro Papel',
+    bgColor: '#F2F4F7',
+    cardBgColor: '#FFFFFF',
+    borderColor: '#D5DCE4',
+    accentColor: '#10B981',
+    textColor: '#111827',
+    mutedTextColor: '#5B6472',
+  },
+];
+
+export const CARD_SHADOW_OPTIONS: { value: CardShadowStyle; label: string }[] = [
+  { value: 'none', label: 'Plana (sem sombra)' },
+  { value: 'soft', label: 'Suave' },
+  { value: 'strong', label: 'Destacada' },
+];
 
 export const FONT_OPTIONS: FontOption[] = [
   {
@@ -92,12 +175,70 @@ const VALID_TIMESTAMP_POSITIONS = new Set<TimestampPosition>([
   'bottom-right',
   'hidden',
 ]);
+const VALID_THEME_IDS = new Set<ThemePresetId>([
+  'graphite',
+  'midnight',
+  'violet',
+  'amber',
+  'rose',
+  'light',
+  'custom',
+]);
+const VALID_SHADOWS = new Set<CardShadowStyle>(['none', 'soft', 'strong']);
 
 export function getFontFamilyStack(fontId: FontFamilyId): string {
   return (
     FONT_OPTIONS.find((item) => item.id === fontId)?.stack ??
     FONT_OPTIONS[0].stack
   );
+}
+
+export function getCardShadowCss(shadow: CardShadowStyle): string | undefined {
+  if (shadow === 'soft') {
+    return '0 4px 14px -2px rgba(0, 0, 0, 0.28)';
+  }
+  if (shadow === 'strong') {
+    return '0 10px 26px -4px rgba(0, 0, 0, 0.5)';
+  }
+  return undefined;
+}
+
+function isValidHexColor(value: unknown): value is string {
+  return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
+}
+
+function sanitizeHexColor(value: unknown, fallback: string): string {
+  return isValidHexColor(value) ? value.toUpperCase() : fallback;
+}
+
+export function getContrastInk(hex: string): string {
+  if (!isValidHexColor(hex)) {
+    return '#071A12';
+  }
+  const r = parseInt(hex.slice(1, 3), 16) / 255;
+  const g = parseInt(hex.slice(3, 5), 16) / 255;
+  const b = parseInt(hex.slice(5, 7), 16) / 255;
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luminance > 0.52 ? '#071A12' : '#FFFFFF';
+}
+
+export function getAppearanceCssVars(
+  appearance: AppearanceSettings,
+): CSSProperties {
+  return {
+    fontFamily: getFontFamilyStack(appearance.fontFamily),
+    '--vn-bg': appearance.bgColor,
+    '--vn-surface-alt': `color-mix(in srgb, ${appearance.bgColor} 92%, ${appearance.textColor})`,
+    '--vn-card': appearance.cardBgColor,
+    '--vn-card-hover': `color-mix(in srgb, ${appearance.cardBgColor} 92%, ${appearance.textColor})`,
+    '--vn-border': appearance.borderColor,
+    '--vn-border-subtle': `color-mix(in srgb, ${appearance.borderColor} 70%, ${appearance.bgColor})`,
+    '--vn-accent': appearance.accentColor,
+    '--vn-accent-soft': `color-mix(in srgb, ${appearance.accentColor} 16%, ${appearance.bgColor})`,
+    '--vn-accent-ink': getContrastInk(appearance.accentColor),
+    '--vn-text': appearance.textColor,
+    '--vn-muted': appearance.mutedTextColor,
+  } as CSSProperties;
 }
 
 function clampNumber(
@@ -136,6 +277,18 @@ export function sanitizeAppearance(raw: unknown): AppearanceSettings {
       ? (obj.timestampPosition as TimestampPosition)
       : DEFAULT_APPEARANCE.timestampPosition;
 
+  const themeId =
+    typeof obj.themeId === 'string' &&
+    VALID_THEME_IDS.has(obj.themeId as ThemePresetId)
+      ? (obj.themeId as ThemePresetId)
+      : DEFAULT_APPEARANCE.themeId;
+
+  const cardShadow =
+    typeof obj.cardShadow === 'string' &&
+    VALID_SHADOWS.has(obj.cardShadow as CardShadowStyle)
+      ? (obj.cardShadow as CardShadowStyle)
+      : DEFAULT_APPEARANCE.cardShadow;
+
   return {
     fontFamily,
     fontWeight,
@@ -163,6 +316,20 @@ export function sanitizeAppearance(raw: unknown): AppearanceSettings {
       36,
       DEFAULT_APPEARANCE.cardPaddingY,
     ),
+    cardGap: clampNumber(obj.cardGap, 4, 28, DEFAULT_APPEARANCE.cardGap),
+    cardRadius: clampNumber(
+      obj.cardRadius,
+      0,
+      24,
+      DEFAULT_APPEARANCE.cardRadius,
+    ),
+    cardBorderWidth: clampNumber(
+      obj.cardBorderWidth,
+      0,
+      3,
+      DEFAULT_APPEARANCE.cardBorderWidth,
+    ),
+    cardShadow,
     timestampSize: clampNumber(
       obj.timestampSize,
       10,
@@ -170,5 +337,24 @@ export function sanitizeAppearance(raw: unknown): AppearanceSettings {
       DEFAULT_APPEARANCE.timestampSize,
     ),
     timestampPosition,
+    themeId,
+    bgColor: sanitizeHexColor(obj.bgColor, DEFAULT_APPEARANCE.bgColor),
+    cardBgColor: sanitizeHexColor(
+      obj.cardBgColor,
+      DEFAULT_APPEARANCE.cardBgColor,
+    ),
+    borderColor: sanitizeHexColor(
+      obj.borderColor,
+      DEFAULT_APPEARANCE.borderColor,
+    ),
+    accentColor: sanitizeHexColor(
+      obj.accentColor,
+      DEFAULT_APPEARANCE.accentColor,
+    ),
+    textColor: sanitizeHexColor(obj.textColor, DEFAULT_APPEARANCE.textColor),
+    mutedTextColor: sanitizeHexColor(
+      obj.mutedTextColor,
+      DEFAULT_APPEARANCE.mutedTextColor,
+    ),
   };
 }

@@ -1,4 +1,4 @@
-import { Note, NoteImage } from '../types/note';
+import { Note, NoteFolder, NoteImage } from '../types/note';
 import { formatDuration, sortNotes } from './storage';
 
 function getTodayFileStamp(): string {
@@ -22,11 +22,15 @@ function triggerDownload(blob: Blob, filename: string): void {
   }, 1000);
 }
 
-export function exportNotesAsJson(notes: Note[]): void {
+export function exportNotesAsJson(
+  notes: Note[],
+  folders: NoteFolder[] = [],
+): void {
   const payload = {
     app: 'VozNota',
     version: 1,
     exportedAt: new Date().toISOString(),
+    folders,
     notes: sortNotes(notes),
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], {
@@ -35,7 +39,11 @@ export function exportNotesAsJson(notes: Note[]): void {
   triggerDownload(blob, `voznota-backup-${getTodayFileStamp()}.json`);
 }
 
-export function exportNotesAsMarkdown(notes: Note[]): void {
+export function exportNotesAsMarkdown(
+  notes: Note[],
+  folders: NoteFolder[] = [],
+): void {
+  const folderMap = new Map(folders.map((folder) => [folder.id, folder.name]));
   const sorted = [...notes].sort((a, b) => b.createdAt - a.createdAt);
   const lines: string[] = ['# VozNota — Notas exportadas', ''];
 
@@ -67,6 +75,9 @@ export function exportNotesAsMarkdown(notes: Note[]): void {
           minute: '2-digit',
         });
         const metaParts = [timeStr];
+        if (note.folderId && folderMap.has(note.folderId)) {
+          metaParts.push(`Pasta: ${folderMap.get(note.folderId)}`);
+        }
         if (note.durationSec !== null) {
           metaParts.push(`voz ${formatDuration(note.durationSec)}`);
         }
@@ -98,6 +109,7 @@ export function exportNotesAsMarkdown(notes: Note[]): void {
 export interface ImportValidationResult {
   ok: boolean;
   notes: Note[];
+  folders?: NoteFolder[];
   error?: string;
 }
 
@@ -151,6 +163,10 @@ function normalizeImportedNote(raw: unknown): Note | null {
     typeof obj.order === 'number' && Number.isFinite(obj.order)
       ? obj.order
       : undefined;
+  const folderId =
+    typeof obj.folderId === 'string' && obj.folderId.trim()
+      ? obj.folderId.trim()
+      : undefined;
 
   return {
     id: obj.id.trim(),
@@ -161,6 +177,7 @@ function normalizeImportedNote(raw: unknown): Note | null {
     durationSec,
     ...(images.length > 0 ? { images } : {}),
     ...(order !== undefined ? { order } : {}),
+    ...(folderId !== undefined ? { folderId } : {}),
   };
 }
 
@@ -192,6 +209,29 @@ export function parseImportedNotesJson(rawJson: string): ImportValidationResult 
     };
   }
 
+  const folders: NoteFolder[] = [];
+  if (
+    parsed &&
+    typeof parsed === 'object' &&
+    Array.isArray((parsed as Record<string, unknown>).folders)
+  ) {
+    for (const item of (parsed as Record<string, unknown>).folders as unknown[]) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+      const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+      if (!id || !name) continue;
+      folders.push({
+        id,
+        name: name.slice(0, 40),
+        createdAt:
+          typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt)
+            ? obj.createdAt
+            : Date.now(),
+      });
+    }
+  }
+
   const validNotes: Note[] = [];
   for (const item of candidateList) {
     const note = normalizeImportedNote(item);
@@ -211,5 +251,6 @@ export function parseImportedNotesJson(rawJson: string): ImportValidationResult 
   return {
     ok: true,
     notes: validNotes,
+    ...(folders.length > 0 ? { folders } : {}),
   };
 }

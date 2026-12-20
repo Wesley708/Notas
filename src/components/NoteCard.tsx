@@ -3,9 +3,10 @@ import {
   AppearanceSettings,
   DEFAULT_APPEARANCE,
   Note,
+  NoteFolder,
   NoteImage,
 } from '../types/note';
-import { getFontFamilyStack } from '../utils/appearance';
+import { getCardShadowCss, getFontFamilyStack } from '../utils/appearance';
 import { extractClipboardImages, processImageFile } from '../utils/images';
 import {
   extractTags,
@@ -17,6 +18,7 @@ import {
   CheckIcon,
   CloseIcon,
   CopyIcon,
+  FolderIcon,
   GripIcon,
   ImageIcon,
   MicIcon,
@@ -29,6 +31,7 @@ interface NoteCardProps {
   note: Note;
   searchQuery: string;
   activeTag: string | null;
+  folders?: NoteFolder[];
   appearance?: AppearanceSettings;
   isDragged?: boolean;
   dropPosition?: 'before' | 'after' | null;
@@ -37,6 +40,7 @@ interface NoteCardProps {
   onDelete: (id: string) => void;
   onTagClick: (tag: string) => void;
   onPreviewImage: (image: NoteImage) => void;
+  onMoveToFolder?: (noteId: string, folderId: string | undefined) => void;
   onCopyError?: (message: string) => void;
   onDragStartNote?: (id: string) => void;
   onDragEndNote?: () => void;
@@ -55,7 +59,11 @@ function renderHighlightedPiece(
     segment.isMatch ? (
       <mark
         key={`${keyPrefix}-m-${idx}`}
-        className="rounded-sm bg-[#19B57A]/25 px-0.5 text-[#ECF1F4]"
+        style={{
+          backgroundColor: 'var(--vn-accent-soft)',
+          color: 'var(--vn-text)',
+        }}
+        className="rounded-sm px-0.5 font-medium"
       >
         {segment.text}
       </mark>
@@ -98,6 +106,7 @@ export function NoteCard({
   note,
   searchQuery,
   activeTag,
+  folders = [],
   appearance = DEFAULT_APPEARANCE,
   isDragged = false,
   dropPosition = null,
@@ -106,6 +115,7 @@ export function NoteCard({
   onDelete,
   onTagClick,
   onPreviewImage,
+  onMoveToFolder,
   onCopyError,
   onDragStartNote,
   onDragEndNote,
@@ -116,16 +126,46 @@ export function NoteCard({
   const [copied, setCopied] = useState(false);
   const [draftText, setDraftText] = useState(note.text);
   const [isFocused, setIsFocused] = useState(false);
+  const [isFolderMenuOpen, setIsFolderMenuOpen] = useState(false);
   const copiedTimerRef = useRef<number | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const pendingTextRef = useRef<string | null>(null);
   const cardRef = useRef<HTMLElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderMenuRef = useRef<HTMLDivElement>(null);
 
   const noteImages = note.images ?? [];
   const hasNoteImages = noteImages.length > 0;
   const tags = extractTags(draftText);
+  const currentFolder = note.folderId
+    ? folders.find((folder) => folder.id === note.folderId) ?? null
+    : null;
+
+  useEffect(() => {
+    if (!isFolderMenuOpen) {
+      return undefined;
+    }
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        folderMenuRef.current &&
+        !folderMenuRef.current.contains(event.target as Node)
+      ) {
+        setIsFolderMenuOpen(false);
+      }
+    };
+    const handleEsc = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsFolderMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [isFolderMenuOpen]);
 
   // Mantém o rascunho sincronizado com alterações externas quando não está digitando
   useEffect(() => {
@@ -412,7 +452,8 @@ export function NoteCard({
   const isTopRightTimestamp = appearance.timestampPosition === 'top-right';
   const isBottomLeftTimestamp = appearance.timestampPosition === 'bottom-left';
   const isBottomRightTimestamp = appearance.timestampPosition === 'bottom-right';
-  const showTopBadges = note.durationSec !== null || hasNoteImages;
+  const showTopBadges =
+    note.durationSec !== null || hasNoteImages || currentFolder !== null;
   const showTopMetadataRow = isTopLeftTimestamp || showTopBadges;
 
   const textStyle: React.CSSProperties = {
@@ -436,25 +477,35 @@ export function NoteCard({
             : undefined,
         paddingTop: `${appearance.cardPaddingY}px`,
         paddingBottom: `${appearance.cardPaddingY}px`,
+        borderRadius: `${appearance.cardRadius}px`,
+        borderWidth: `${appearance.cardBorderWidth}px`,
+        borderStyle: isDragged ? 'dashed' : 'solid',
+        borderColor: isFocused || isDragged ? 'var(--vn-accent)' : 'var(--vn-border)',
+        backgroundColor: 'var(--vn-card)',
+        boxShadow: getCardShadowCss(appearance.cardShadow),
       }}
-      className={`group/card relative mx-auto flex flex-col justify-between rounded-xl border px-3 transition-colors duration-150 sm:px-4 ${
-        isDragged
-          ? 'border-dashed border-[#19B57A]/70 bg-[#1E2429]/60 opacity-50'
-          : isFocused
-            ? 'border-[#19B57A] bg-[#1E2429]'
-            : 'border-[#2E363E] bg-[#1E2429] hover:border-[#3A444E]'
+      className={`group/card relative mx-auto flex flex-col justify-between px-3 transition-colors duration-150 sm:px-4 ${
+        isDragged ? 'opacity-50' : ''
       }`}
     >
       {dropPosition === 'before' && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-2 right-2 left-2 z-20 h-0.5 rounded-full bg-[#19B57A] shadow-[0_0_8px_rgba(25,181,122,0.85)]"
+          style={{
+            backgroundColor: 'var(--vn-accent)',
+            boxShadow: '0 0 8px var(--vn-accent)',
+          }}
+          className="pointer-events-none absolute -top-2 right-2 left-2 z-20 h-0.5 rounded-full"
         />
       )}
       {dropPosition === 'after' && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute right-2 -bottom-2 left-2 z-20 h-0.5 rounded-full bg-[#19B57A] shadow-[0_0_8px_rgba(25,181,122,0.85)]"
+          style={{
+            backgroundColor: 'var(--vn-accent)',
+            boxShadow: '0 0 8px var(--vn-accent)',
+          }}
+          className="pointer-events-none absolute right-2 -bottom-2 left-2 z-20 h-0.5 rounded-full"
         />
       )}
 
@@ -469,12 +520,13 @@ export function NoteCard({
         tabIndex={-1}
       />
 
-      {/* Alfinete verde fixo no canto superior direito apenas quando fixada */}
+      {/* Alfinete fixo no canto superior direito apenas quando fixada */}
       {note.pinned && (
         <span
           title="Nota fixada"
           aria-label="Nota fixada"
-          className="pointer-events-none absolute top-2.5 right-2.5 text-[#19B57A]"
+          style={{ color: 'var(--vn-accent)' }}
+          className="pointer-events-none absolute top-2.5 right-2.5"
         >
           <PinFilledIcon className="h-3.5 w-3.5 rotate-45" />
         </span>
@@ -482,8 +534,11 @@ export function NoteCard({
 
       {isTopRightTimestamp && (
         <div
-          style={{ fontSize: `${appearance.timestampSize}px` }}
-          className={`mb-1 flex items-center justify-end text-[#8B96A1] tabular-nums ${
+          style={{
+            fontSize: `${appearance.timestampSize}px`,
+            color: 'var(--vn-muted)',
+          }}
+          className={`mb-1 flex items-center justify-end tabular-nums ${
             note.pinned ? 'pr-6' : ''
           }`}
         >
@@ -500,7 +555,7 @@ export function NoteCard({
           onDragEnd={handleHandleDragEnd}
           aria-label="Arrastar nota para reordenar ou copiar"
           title="Arrastar para mover ou copiar texto"
-          className="-ml-1 flex h-8 w-6 shrink-0 cursor-grab items-center justify-center rounded-md text-[#66717C] transition-colors duration-150 hover:bg-[#262E36] hover:text-[#ECF1F4] active:cursor-grabbing"
+          className="-ml-1 flex h-8 w-6 shrink-0 cursor-grab items-center justify-center rounded-md text-[var(--vn-muted)] opacity-75 transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] hover:opacity-100 active:cursor-grabbing"
         >
           <GripIcon className="h-4 w-4" />
         </button>
@@ -509,14 +564,17 @@ export function NoteCard({
         <div className="min-w-0 flex-1">
           {showTopMetadataRow && (
             <div
-              style={{ fontSize: `${appearance.timestampSize}px` }}
-              className="flex flex-wrap items-center gap-2 text-[#8B96A1] tabular-nums"
+              style={{
+                fontSize: `${appearance.timestampSize}px`,
+                color: 'var(--vn-muted)',
+              }}
+              className="flex flex-wrap items-center gap-2 tabular-nums"
             >
               {isTopLeftTimestamp && <span>{timestampLabel}</span>}
               {note.durationSec !== null && (
                 <>
                   {isTopLeftTimestamp && <span aria-hidden="true">·</span>}
-                  <span className="inline-flex items-center gap-1 rounded-md bg-[#262E36] px-1.5 py-0.5 text-[11px] font-medium text-[#A8B2BC]">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[var(--vn-surface-alt)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--vn-muted)]">
                     <MicIcon className="h-3 w-3" />
                     {formatDuration(note.durationSec)}
                   </span>
@@ -527,11 +585,28 @@ export function NoteCard({
                   {(isTopLeftTimestamp || note.durationSec !== null) && (
                     <span aria-hidden="true">·</span>
                   )}
-                  <span className="inline-flex items-center gap-1 rounded-md bg-[#262E36] px-1.5 py-0.5 text-[11px] font-medium text-[#A8B2BC]">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[var(--vn-surface-alt)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--vn-muted)]">
                     <ImageIcon className="h-3 w-3" />
                     {noteImages.length === 1
                       ? '1 foto'
                       : `${noteImages.length} fotos`}
+                  </span>
+                </>
+              )}
+              {currentFolder && (
+                <>
+                  {(isTopLeftTimestamp ||
+                    note.durationSec !== null ||
+                    hasNoteImages) && <span aria-hidden="true">·</span>}
+                  <span
+                    style={{
+                      backgroundColor: 'var(--vn-accent-soft)',
+                      color: 'var(--vn-accent)',
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium"
+                  >
+                    <FolderIcon className="h-3 w-3" />
+                    {currentFolder.name}
                   </span>
                 </>
               )}
@@ -549,7 +624,7 @@ export function NoteCard({
               {noteImages.map((image) => (
                 <div
                   key={image.id}
-                  className={`group/img relative overflow-hidden rounded-lg border border-[#2E363E] bg-[#161A1D] transition-colors duration-150 hover:border-[#19B57A] ${
+                  className={`group/img relative overflow-hidden rounded-lg border border-[var(--vn-border)] bg-[var(--vn-bg)] transition-colors duration-150 hover:border-[var(--vn-accent)] ${
                     noteImages.length === 1 ? 'max-w-md' : 'w-full'
                   }`}
                 >
@@ -602,8 +677,8 @@ export function NoteCard({
                   window.setTimeout(() => textareaRef.current?.focus(), 0);
                 }
               }}
-              style={textStyle}
-              className="mt-2 cursor-text whitespace-pre-wrap break-words text-[#ECF1F4]"
+              style={{ ...textStyle, color: 'var(--vn-text)' }}
+              className="mt-2 cursor-text whitespace-pre-wrap break-words"
             >
               {renderHighlightedPiece(draftText, searchQuery, `hl-${note.id}`)}
             </div>
@@ -622,11 +697,11 @@ export function NoteCard({
                 onBlur={handleBlur}
                 onPaste={handlePaste}
                 onKeyDown={handleKeyDown}
-                style={textStyle}
+                style={{ ...textStyle, color: 'var(--vn-text)' }}
                 placeholder={
                   hasNoteImages ? 'Adicionar legenda...' : 'Escreva sua nota...'
                 }
-                className="w-full resize-none overflow-hidden rounded-md bg-transparent px-0 py-0.5 text-[#ECF1F4] placeholder-[#66717C]/80 focus:outline-none"
+                className="w-full resize-none overflow-hidden rounded-md bg-transparent px-0 py-0.5 placeholder:text-[var(--vn-muted)] placeholder:opacity-65 focus:outline-none"
               />
             </div>
           )}
@@ -642,11 +717,13 @@ export function NoteCard({
                     onClick={() => onTagClick(tag)}
                     aria-label={`Filtrar pela tag ${tag}`}
                     aria-pressed={isActiveTag}
-                    className={`rounded-md px-1.5 py-0.5 text-xs font-medium transition-colors duration-150 ${
-                      isActiveTag
-                        ? 'bg-[#112D24] text-[#5EE0AC]'
-                        : 'bg-[#262E36]/70 text-[#5EE0AC]/85 hover:bg-[#112D24] hover:text-[#5EE0AC]'
-                    }`}
+                    style={{
+                      backgroundColor: isActiveTag
+                        ? 'var(--vn-accent-soft)'
+                        : 'var(--vn-surface-alt)',
+                      color: 'var(--vn-accent)',
+                    }}
+                    className="rounded-md px-1.5 py-0.5 text-xs font-medium transition-opacity duration-150 hover:opacity-90"
                   >
                     {tag}
                   </button>
@@ -662,12 +739,97 @@ export function NoteCard({
             note.pinned && !isTopRightTimestamp ? 'pt-3' : ''
           }`}
         >
+          {folders.length > 0 && onMoveToFolder && (
+            <div ref={folderMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsFolderMenuOpen((open) => !open)}
+                aria-expanded={isFolderMenuOpen}
+                aria-label={
+                  currentFolder
+                    ? `Pasta: ${currentFolder.name}. Clique para mover`
+                    : 'Mover nota para pasta'
+                }
+                title={
+                  currentFolder
+                    ? `Pasta: ${currentFolder.name}`
+                    : 'Mover para pasta'
+                }
+                style={currentFolder ? { color: 'var(--vn-accent)' } : undefined}
+                className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors duration-150 ${
+                  currentFolder
+                    ? 'hover:bg-[var(--vn-accent-soft)]'
+                    : 'text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
+                }`}
+              >
+                <FolderIcon className="h-4 w-4" />
+              </button>
+
+              {isFolderMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Escolher pasta da nota"
+                  className="vn-animate-fade-up absolute top-full right-0 z-30 mt-1 w-44 overflow-hidden rounded-xl border border-[var(--vn-border)] bg-[var(--vn-bg)] p-1 shadow-2xl shadow-black/50"
+                >
+                  {folders.map((folder) => {
+                    const isCurrent = note.folderId === folder.id;
+                    return (
+                      <button
+                        key={folder.id}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          onMoveToFolder(note.id, folder.id);
+                          setIsFolderMenuOpen(false);
+                        }}
+                        style={
+                          isCurrent
+                            ? {
+                                backgroundColor: 'var(--vn-accent-soft)',
+                                color: 'var(--vn-accent)',
+                              }
+                            : undefined
+                        }
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors duration-150 ${
+                          isCurrent
+                            ? ''
+                            : 'text-[var(--vn-text)] hover:bg-[var(--vn-card)]'
+                        }`}
+                      >
+                        <span className="inline-flex min-w-0 items-center gap-1.5">
+                          <FolderIcon className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">{folder.name}</span>
+                        </span>
+                        {isCurrent && <CheckIcon className="h-3.5 w-3.5 shrink-0" />}
+                      </button>
+                    );
+                  })}
+
+                  {note.folderId && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onMoveToFolder(note.id, undefined);
+                        setIsFolderMenuOpen(false);
+                      }}
+                      className="mt-0.5 flex w-full items-center gap-1.5 border-t border-[var(--vn-border-subtle)] px-2.5 pt-2 pb-1.5 text-left text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:text-[var(--vn-text)]"
+                    >
+                      <CloseIcon className="h-3.5 w-3.5 shrink-0" />
+                      <span>Remover da pasta</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
             aria-label="Adicionar foto à nota"
             title="Adicionar foto"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-[#8B96A1] transition-colors duration-150 hover:bg-[#262E36] hover:text-[#ECF1F4]"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]"
           >
             <ImageIcon className="h-4 w-4" />
           </button>
@@ -677,7 +839,11 @@ export function NoteCard({
               <span
                 role="status"
                 aria-live="polite"
-                className="vn-animate-fade-up pointer-events-none absolute bottom-full left-1/2 z-20 mb-1.5 -translate-x-1/2 rounded-md bg-[#19B57A] px-2 py-0.5 text-[11px] font-semibold text-[#071A12] shadow-lg shadow-black/40 whitespace-nowrap"
+                style={{
+                  backgroundColor: 'var(--vn-accent)',
+                  color: 'var(--vn-accent-ink)',
+                }}
+                className="vn-animate-fade-up pointer-events-none absolute bottom-full left-1/2 z-20 mb-1.5 -translate-x-1/2 rounded-md px-2 py-0.5 text-[11px] font-semibold shadow-lg shadow-black/40 whitespace-nowrap"
               >
                 Copiado!
               </span>
@@ -687,10 +853,18 @@ export function NoteCard({
               onClick={() => void handleCopy()}
               aria-label="Copiar texto da nota"
               title={draftText.trim() ? 'Copiar' : 'Sem texto para copiar'}
+              style={
+                copied
+                  ? {
+                      backgroundColor: 'var(--vn-accent-soft)',
+                      color: 'var(--vn-accent)',
+                    }
+                  : undefined
+              }
               className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors duration-150 ${
                 copied
-                  ? 'bg-[#112D24] text-[#5EE0AC]'
-                  : 'text-[#8B96A1] hover:bg-[#262E36] hover:text-[#ECF1F4]'
+                  ? ''
+                  : 'text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
               }`}
             >
               {copied ? (
@@ -707,10 +881,11 @@ export function NoteCard({
             aria-pressed={note.pinned}
             aria-label={note.pinned ? 'Desafixar nota' : 'Fixar nota no topo'}
             title={note.pinned ? 'Desafixar' : 'Fixar'}
+            style={note.pinned ? { color: 'var(--vn-accent)' } : undefined}
             className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors duration-150 ${
               note.pinned
-                ? 'text-[#19B57A] hover:bg-[#112D24] hover:text-[#5EE0AC]'
-                : 'text-[#8B96A1] hover:bg-[#262E36] hover:text-[#ECF1F4]'
+                ? 'hover:bg-[var(--vn-accent-soft)]'
+                : 'text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
             }`}
           >
             <PinOutlineIcon className="h-4 w-4 rotate-45" />
@@ -721,7 +896,7 @@ export function NoteCard({
             onClick={() => onDelete(note.id)}
             aria-label="Excluir nota"
             title="Excluir"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-[#8B96A1] transition-colors duration-150 hover:bg-[#3A1E20] hover:text-[#F48A8A]"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[#3A1E20] hover:text-[#F48A8A]"
           >
             <TrashIcon className="h-4 w-4" />
           </button>
@@ -730,8 +905,11 @@ export function NoteCard({
 
       {(isBottomLeftTimestamp || isBottomRightTimestamp) && (
         <div
-          style={{ fontSize: `${appearance.timestampSize}px` }}
-          className={`mt-2 flex items-center text-[#8B96A1] tabular-nums ${
+          style={{
+            fontSize: `${appearance.timestampSize}px`,
+            color: 'var(--vn-muted)',
+          }}
+          className={`mt-2 flex items-center tabular-nums ${
             isBottomRightTimestamp ? 'justify-end' : 'justify-start pl-7'
           }`}
         >

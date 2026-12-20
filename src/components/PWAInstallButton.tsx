@@ -17,7 +17,12 @@ export function PWAInstallButton() {
         onClick={() => void install()}
         aria-label="Instalar VozNota como aplicativo"
         title="Instalar app"
-        className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl border border-[#19B57A]/50 bg-[#112D24] px-3 text-xs font-semibold text-[#5EE0AC] transition-colors duration-150 hover:border-[#19B57A] hover:bg-[#163D30] whitespace-nowrap"
+        style={{
+          borderColor: 'var(--vn-accent)',
+          backgroundColor: 'var(--vn-accent-soft)',
+          color: 'var(--vn-accent)',
+        }}
+        className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 whitespace-nowrap"
       >
         <DownloadIcon className="h-4 w-4" />
         <span className="hidden sm:inline">Instalar</span>
@@ -33,7 +38,7 @@ export function PWAInstallButton() {
           onClick={() => setShowIOSGuide(true)}
           aria-label="Como instalar o VozNota no iPhone ou iPad"
           title="Instalar no iOS"
-          className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl border border-[#2E363E] bg-[#1E2429] px-3 text-xs font-medium text-[#A8B2BC] transition-colors duration-150 hover:border-[#3D4752] hover:text-[#ECF1F4] whitespace-nowrap"
+          className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-3 text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:text-[var(--vn-text)] whitespace-nowrap"
         >
           <DownloadIcon className="h-4 w-4" />
           <span className="hidden sm:inline">Instalar</span>
@@ -48,13 +53,13 @@ export function PWAInstallButton() {
             onClick={() => setShowIOSGuide(false)}
           >
             <div
-              className="vn-animate-modal-in w-full max-w-sm rounded-2xl border border-[#272D33] bg-[#161A1D] p-5 shadow-2xl shadow-black/50"
+              className="vn-animate-modal-in w-full max-w-sm rounded-2xl border border-[var(--vn-border)] bg-[var(--vn-bg)] p-5 shadow-2xl shadow-black/50"
               onClick={(event) => event.stopPropagation()}
             >
-              <div className="flex items-center justify-between border-b border-[#272D33] pb-3">
+              <div className="flex items-center justify-between border-b border-[var(--vn-border-subtle)] pb-3">
                 <h2
                   id="ios-install-title"
-                  className="text-base font-semibold text-[#ECF1F4]"
+                  className="text-base font-semibold text-[var(--vn-text)]"
                 >
                   Instalar no iPhone / iPad
                 </h2>
@@ -62,21 +67,21 @@ export function PWAInstallButton() {
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
                   aria-label="Fechar instruções de instalação"
-                  className="flex h-9 w-9 items-center justify-center rounded-lg text-[#8B96A1] hover:bg-[#1E2429] hover:text-[#ECF1F4]"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--vn-muted)] hover:bg-[var(--vn-card)] hover:text-[var(--vn-text)]"
                 >
                   <CloseIcon className="h-4 w-4" />
                 </button>
               </div>
-              <p className="mt-4 text-sm leading-relaxed text-[#A8B2BC]">
-                1. Toque no botão <strong className="text-[#ECF1F4]">Compartilhar</strong> do Safari.
+              <p className="mt-4 text-sm leading-relaxed text-[var(--vn-muted)]">
+                1. Toque no botão <strong className="text-[var(--vn-text)]">Compartilhar</strong> do Safari.
                 <br />
                 2. Role para baixo e escolha{' '}
-                <strong className="text-[#ECF1F4]">Adicionar à Tela de Início</strong>.
+                <strong className="text-[var(--vn-text)]">Adicionar à Tela de Início</strong>.
               </p>
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-5 min-h-[40px] w-full rounded-xl border border-[#2E363E] bg-[#1E2429] text-sm font-medium text-[#ECF1F4] transition-colors duration-150 hover:bg-[#262E36]"
+                className="mt-5 min-h-[40px] w-full rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] text-sm font-medium text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)]"
               >
                 Entendi
               </button>

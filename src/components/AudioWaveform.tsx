@@ -13,11 +13,10 @@ export function AudioWaveform({ levels, isPaused }: AudioWaveformProps) {
         <span
           key={index}
           className={`h-8 w-[3px] shrink-0 origin-center rounded-full transition-transform duration-100 ${
-            isPaused
-              ? 'bg-[#19B57A]/35'
-              : 'bg-[#19B57A]'
+            isPaused ? 'opacity-35' : ''
           }`}
           style={{
+            backgroundColor: 'var(--vn-accent, #19B57A)',
             transform: `scaleY(${isPaused ? 0.16 : level})`,
           }}
         />

@@ -3,6 +3,7 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_STORAGE,
   Note,
+  NoteFolder,
   NoteImage,
   SpeechLanguage,
   STORAGE_KEY,
@@ -79,16 +80,61 @@ function sanitizeSettings(raw: unknown): VozNotaSettings {
   };
 }
 
-function normalizeLoadedNote(note: Note): Note {
+function sanitizeFolders(raw: unknown): NoteFolder[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const folders: NoteFolder[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+    const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    folders.push({
+      id,
+      name: name.slice(0, 40),
+      createdAt:
+        typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt)
+          ? obj.createdAt
+          : Date.now(),
+    });
+  }
+  return folders;
+}
+
+function normalizeLoadedNote(note: Note, validFolderIds?: Set<string>): Note {
   const images = sanitizeImages(note.images);
   const hasOrder =
     typeof note.order === 'number' && Number.isFinite(note.order);
-  return {
+  const rawFolderId =
+    typeof note.folderId === 'string' ? note.folderId.trim() : '';
+  const hasValidFolder =
+    Boolean(rawFolderId) &&
+    (!validFolderIds || validFolderIds.has(rawFolderId));
+
+  const next: Note = {
     ...note,
     durationSec: typeof note.durationSec === 'number' ? note.durationSec : null,
-    ...(images ? { images } : {}),
-    ...(hasOrder ? { order: note.order } : {}),
   };
+  if (images) {
+    next.images = images;
+  } else {
+    delete next.images;
+  }
+  if (hasOrder) {
+    next.order = note.order;
+  } else {
+    delete next.order;
+  }
+  if (hasValidFolder) {
+    next.folderId = rawFolderId;
+  } else {
+    delete next.folderId;
+  }
+  return next;
 }
 
 export function loadStorage(): VozNotaStorage {
@@ -98,6 +144,7 @@ export function loadStorage(): VozNotaStorage {
       return {
         version: 1,
         notes: [],
+        folders: [],
         settings: {
           ...DEFAULT_SETTINGS,
           appearance: { ...DEFAULT_APPEARANCE },
@@ -111,7 +158,8 @@ export function loadStorage(): VozNotaStorage {
     if (Array.isArray(parsed)) {
       return {
         version: 1,
-        notes: parsed.filter(isValidNote).map(normalizeLoadedNote),
+        notes: parsed.filter(isValidNote).map((n) => normalizeLoadedNote(n)),
+        folders: [],
         settings: {
           ...DEFAULT_SETTINGS,
           appearance: { ...DEFAULT_APPEARANCE },
@@ -122,6 +170,7 @@ export function loadStorage(): VozNotaStorage {
     if (!parsed || typeof parsed !== 'object') {
       return {
         ...DEFAULT_STORAGE,
+        folders: [],
         settings: {
           ...DEFAULT_SETTINGS,
           appearance: { ...DEFAULT_APPEARANCE },
@@ -130,19 +179,25 @@ export function loadStorage(): VozNotaStorage {
     }
 
     const record = parsed as Record<string, unknown>;
+    const folders = sanitizeFolders(record.folders);
+    const folderIdSet = new Set(folders.map((f) => f.id));
     const notes = Array.isArray(record.notes)
-      ? record.notes.filter(isValidNote).map(normalizeLoadedNote)
+      ? record.notes
+          .filter(isValidNote)
+          .map((n) => normalizeLoadedNote(n, folderIdSet))
       : [];
 
     return {
       version: 1,
       notes,
+      folders,
       settings: sanitizeSettings(record.settings),
     };
   } catch {
     return {
       version: 1,
       notes: [],
+      folders: [],
       settings: {
         ...DEFAULT_SETTINGS,
         appearance: { ...DEFAULT_APPEARANCE },

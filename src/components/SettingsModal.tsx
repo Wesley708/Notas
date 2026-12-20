@@ -1,17 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AppearanceSettings,
+  CardShadowStyle,
   FontFamilyId,
   FontWeightValue,
   Note,
+  NoteFolder,
   SpeechLanguage,
   TimestampPosition,
   VozNotaSettings,
 } from '../types/note';
 import {
+  CARD_SHADOW_OPTIONS,
   FONT_OPTIONS,
   FONT_WEIGHT_OPTIONS,
+  getCardShadowCss,
   getFontFamilyStack,
+  THEME_PRESETS,
+  ThemePreset,
   TIMESTAMP_POSITION_OPTIONS,
 } from '../utils/appearance';
 import {
@@ -26,17 +32,18 @@ interface SettingsModalProps {
   isOpen: boolean;
   settings: VozNotaSettings;
   notes: Note[];
+  folders: NoteFolder[];
   storageSizeLabel: string;
   onClose: () => void;
   onChangeLanguage: (language: SpeechLanguage) => void;
   onToggleSoundFeedback: () => void;
   onChangeAppearance: (patch: Partial<AppearanceSettings>) => void;
   onResetAppearance: () => void;
-  onImportNotes: (notes: Note[]) => number;
+  onImportNotes: (notes: Note[], folders?: NoteFolder[]) => number;
   onDeleteAllNotes: () => void;
 }
 
-type SettingsTab = 'appearance' | 'general';
+type SettingsTab = 'colors' | 'font' | 'general';
 
 const LANGUAGE_OPTIONS: { value: SpeechLanguage; label: string }[] = [
   { value: 'pt-BR', label: 'Português (Brasil)' },
@@ -48,6 +55,7 @@ export function SettingsModal({
   isOpen,
   settings,
   notes,
+  folders,
   storageSizeLabel,
   onClose,
   onChangeLanguage,
@@ -59,7 +67,7 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
+  const [activeTab, setActiveTab] = useState<SettingsTab>('colors');
   const [confirmingDeleteAll, setConfirmingDeleteAll] = useState(false);
   const [feedback, setFeedback] = useState<{
     tone: 'success' | 'error';
@@ -97,8 +105,36 @@ export function SettingsModal({
   const noteCount = notes.length;
   const { appearance } = settings;
 
+  const handleApplyPreset = (preset: ThemePreset) => {
+    onChangeAppearance({
+      themeId: preset.id,
+      bgColor: preset.bgColor,
+      cardBgColor: preset.cardBgColor,
+      borderColor: preset.borderColor,
+      accentColor: preset.accentColor,
+      textColor: preset.textColor,
+      mutedTextColor: preset.mutedTextColor,
+    });
+  };
+
+  const handleColorChange = (
+    key:
+      | 'bgColor'
+      | 'cardBgColor'
+      | 'borderColor'
+      | 'accentColor'
+      | 'textColor'
+      | 'mutedTextColor',
+    value: string,
+  ) => {
+    onChangeAppearance({
+      themeId: 'custom',
+      [key]: value.toUpperCase(),
+    });
+  };
+
   const handleExportJson = () => {
-    exportNotesAsJson(notes);
+    exportNotesAsJson(notes, folders);
     setFeedback({
       tone: 'success',
       text: `Backup JSON baixado (${formatNoteCount(noteCount)}).`,
@@ -106,7 +142,7 @@ export function SettingsModal({
   };
 
   const handleExportMarkdown = () => {
-    exportNotesAsMarkdown(notes);
+    exportNotesAsMarkdown(notes, folders);
     setFeedback({
       tone: 'success',
       text: `Arquivo Markdown baixado (${formatNoteCount(noteCount)}).`,
@@ -138,7 +174,7 @@ export function SettingsModal({
         return;
       }
 
-      const addedCount = onImportNotes(result.notes);
+      const addedCount = onImportNotes(result.notes, result.folders);
       if (addedCount === 0) {
         setFeedback({
           tone: 'success',
@@ -184,8 +220,11 @@ export function SettingsModal({
 
     return (
       <div
-        style={{ fontSize: `${appearance.timestampSize}px` }}
-        className={`text-[#8B96A1] tabular-nums ${alignClass}`}
+        style={{
+          fontSize: `${appearance.timestampSize}px`,
+          color: appearance.mutedTextColor,
+        }}
+        className={`tabular-nums ${alignClass}`}
       >
         Hoje, 21:57
       </div>
@@ -199,6 +238,85 @@ export function SettingsModal({
     appearance.timestampPosition === 'bottom-left' ||
     appearance.timestampPosition === 'bottom-right';
 
+  const renderLivePreview = () => (
+    <div
+      style={{
+        backgroundColor: appearance.bgColor,
+        borderColor: appearance.borderColor,
+      }}
+      className="rounded-xl border p-3 transition-colors duration-150"
+    >
+      <div
+        style={{ color: appearance.mutedTextColor }}
+        className="mb-2 flex items-center justify-between text-[11px]"
+      >
+        <span>Pré-visualização ao vivo</span>
+        <span className="tabular-nums">
+          {appearance.cardWidthPercent}% · {appearance.cardRadius}px
+        </span>
+      </div>
+      <div
+        style={{
+          fontFamily: getFontFamilyStack(appearance.fontFamily),
+          width: `${appearance.cardWidthPercent}%`,
+          minHeight:
+            appearance.cardMinHeight > 0
+              ? `${Math.min(appearance.cardMinHeight, 130)}px`
+              : undefined,
+          paddingTop: `${appearance.cardPaddingY}px`,
+          paddingBottom: `${appearance.cardPaddingY}px`,
+          backgroundColor: appearance.cardBgColor,
+          borderColor: appearance.borderColor,
+          borderWidth: `${appearance.cardBorderWidth}px`,
+          borderStyle: 'solid',
+          borderRadius: `${appearance.cardRadius}px`,
+          boxShadow: getCardShadowCss(appearance.cardShadow),
+        }}
+        className="mx-auto flex flex-col justify-between gap-1.5 px-3.5 transition-all duration-150"
+      >
+        {isTopTimestamp && renderPreviewTimestamp()}
+        <p
+          style={{
+            fontSize: `${appearance.fontSize}px`,
+            lineHeight: appearance.lineHeight,
+            fontWeight: appearance.fontWeight,
+            color: appearance.textColor,
+          }}
+        >
+          Exemplo de nota rápida com{' '}
+          <span
+            style={{
+              color: appearance.accentColor,
+            }}
+            className="font-medium"
+          >
+            #visual
+          </span>{' '}
+          personalizado.
+        </p>
+        {isBottomTimestamp && renderPreviewTimestamp()}
+      </div>
+    </div>
+  );
+
+  const colorPickers: {
+    key:
+      | 'bgColor'
+      | 'cardBgColor'
+      | 'borderColor'
+      | 'accentColor'
+      | 'textColor'
+      | 'mutedTextColor';
+    label: string;
+  }[] = [
+    { key: 'bgColor', label: 'Fundo do app' },
+    { key: 'cardBgColor', label: 'Fundo dos cards' },
+    { key: 'borderColor', label: 'Bordas' },
+    { key: 'accentColor', label: 'Cor destaque' },
+    { key: 'textColor', label: 'Texto principal' },
+    { key: 'mutedTextColor', label: 'Horário e detalhes' },
+  ];
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-[2px]"
@@ -208,13 +326,13 @@ export function SettingsModal({
       onClick={onClose}
     >
       <div
-        className="vn-animate-modal-in vn-scroll max-h-[90dvh] w-full max-w-[460px] overflow-y-auto rounded-2xl border border-[#272D33] bg-[#161A1D] p-5 shadow-2xl shadow-black/50 sm:p-6"
+        className="vn-animate-modal-in vn-scroll max-h-[90dvh] w-full max-w-[470px] overflow-y-auto rounded-2xl border border-[var(--vn-border)] bg-[var(--vn-bg)] p-5 shadow-2xl shadow-black/50 sm:p-6"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-[#272D33] pb-4">
+        <div className="flex items-center justify-between border-b border-[var(--vn-border-subtle)] pb-4">
           <h2
             id="settings-modal-title"
-            className="text-lg font-semibold tracking-tight text-[#ECF1F4]"
+            className="text-lg font-semibold tracking-tight text-[var(--vn-text)]"
           >
             Configurações
           </h2>
@@ -223,225 +341,185 @@ export function SettingsModal({
             type="button"
             onClick={onClose}
             aria-label="Fechar configurações"
-            className="flex h-10 w-10 items-center justify-center rounded-lg text-[#8B96A1] transition-colors duration-150 hover:bg-[#1E2429] hover:text-[#ECF1F4]"
+            className="flex h-10 w-10 items-center justify-center rounded-lg text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-card)] hover:text-[var(--vn-text)]"
           >
             <CloseIcon className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Abas Aparência / Geral */}
+        {/* 3 Abas: Cores e Visual | Fonte e Horário | Geral */}
         <div
           role="tablist"
           aria-label="Seções de configurações"
-          className="mt-4 grid grid-cols-2 gap-1.5 rounded-xl border border-[#272D33] bg-[#121619] p-1"
+          className="mt-4 grid grid-cols-3 gap-1 rounded-xl border border-[var(--vn-border)] bg-[var(--vn-surface-alt)] p-1"
         >
           <button
             type="button"
             role="tab"
-            aria-selected={activeTab === 'appearance'}
-            onClick={() => setActiveTab('appearance')}
-            className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors duration-150 ${
-              activeTab === 'appearance'
-                ? 'bg-[#112D24] text-[#5EE0AC]'
-                : 'text-[#8B96A1] hover:text-[#ECF1F4]'
+            aria-selected={activeTab === 'colors'}
+            onClick={() => setActiveTab('colors')}
+            style={
+              activeTab === 'colors'
+                ? {
+                    backgroundColor: 'var(--vn-accent-soft)',
+                    color: 'var(--vn-accent)',
+                  }
+                : undefined
+            }
+            className={`min-h-[36px] rounded-lg px-2 text-xs font-semibold transition-colors duration-150 ${
+              activeTab === 'colors'
+                ? ''
+                : 'text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
             }`}
           >
-            Fonte e Aparência
+            Cores e Visual
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'font'}
+            onClick={() => setActiveTab('font')}
+            style={
+              activeTab === 'font'
+                ? {
+                    backgroundColor: 'var(--vn-accent-soft)',
+                    color: 'var(--vn-accent)',
+                  }
+                : undefined
+            }
+            className={`min-h-[36px] rounded-lg px-2 text-xs font-semibold transition-colors duration-150 ${
+              activeTab === 'font'
+                ? ''
+                : 'text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
+            }`}
+          >
+            Fonte e Horário
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'general'}
             onClick={() => setActiveTab('general')}
-            className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors duration-150 ${
+            style={
               activeTab === 'general'
-                ? 'bg-[#112D24] text-[#5EE0AC]'
-                : 'text-[#8B96A1] hover:text-[#ECF1F4]'
+                ? {
+                    backgroundColor: 'var(--vn-accent-soft)',
+                    color: 'var(--vn-accent)',
+                  }
+                : undefined
+            }
+            className={`min-h-[36px] rounded-lg px-2 text-xs font-semibold transition-colors duration-150 ${
+              activeTab === 'general'
+                ? ''
+                : 'text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
             }`}
           >
-            Geral e Backup
+            Geral
           </button>
         </div>
 
-        {activeTab === 'appearance' ? (
+        {activeTab === 'colors' && (
           <div className="mt-5 space-y-5">
-            {/* Pré-visualização ao vivo do retângulo da nota */}
-            <div className="rounded-xl border border-[#272D33] bg-[#0E1113] p-3">
-              <div className="mb-2 flex items-center justify-between text-[11px] text-[#66717C]">
-                <span>Pré-visualização da nota</span>
-                <span className="tabular-nums">
-                  {appearance.cardWidthPercent}% largura
-                </span>
-              </div>
-              <div
-                style={{
-                  fontFamily: getFontFamilyStack(appearance.fontFamily),
-                  width: `${appearance.cardWidthPercent}%`,
-                  minHeight:
-                    appearance.cardMinHeight > 0
-                      ? `${Math.min(appearance.cardMinHeight, 140)}px`
-                      : undefined,
-                  paddingTop: `${appearance.cardPaddingY}px`,
-                  paddingBottom: `${appearance.cardPaddingY}px`,
-                }}
-                className="mx-auto flex flex-col justify-between gap-1.5 rounded-xl border border-[#2E363E] bg-[#1E2429] px-3.5 transition-all duration-150"
-              >
-                {isTopTimestamp && renderPreviewTimestamp()}
-                <p
-                  style={{
-                    fontSize: `${appearance.fontSize}px`,
-                    lineHeight: appearance.lineHeight,
-                    fontWeight: appearance.fontWeight,
-                  }}
-                  className="text-[#ECF1F4]"
-                >
-                  Exemplo de nota rápida para testar fonte, peso e altura.
-                </p>
-                {isBottomTimestamp && renderPreviewTimestamp()}
+            {renderLivePreview()}
+
+            {/* Temas prontos */}
+            <div>
+              <h3 className="mb-2 text-xs font-semibold tracking-wide text-[var(--vn-muted)] uppercase">
+                Temas prontos
+              </h3>
+              <div className="grid grid-cols-2 gap-2">
+                {THEME_PRESETS.map((preset) => {
+                  const isActive = appearance.themeId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleApplyPreset(preset)}
+                      aria-pressed={isActive}
+                      style={
+                        isActive
+                          ? {
+                              borderColor: 'var(--vn-accent)',
+                              backgroundColor: 'var(--vn-accent-soft)',
+                              color: 'var(--vn-text)',
+                            }
+                          : undefined
+                      }
+                      className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left text-xs font-medium transition-colors duration-150 ${
+                        isActive
+                          ? ''
+                          : 'border-[var(--vn-border)] bg-[var(--vn-card)] text-[var(--vn-muted)] hover:border-[var(--vn-accent)] hover:text-[var(--vn-text)]'
+                      }`}
+                    >
+                      <span className="flex shrink-0 -space-x-1">
+                        <span
+                          style={{ backgroundColor: preset.bgColor }}
+                          className="h-4 w-4 rounded-full border border-black/25 ring-1 ring-white/25"
+                        />
+                        <span
+                          style={{ backgroundColor: preset.cardBgColor }}
+                          className="h-4 w-4 rounded-full border border-black/25 ring-1 ring-white/25"
+                        />
+                        <span
+                          style={{ backgroundColor: preset.accentColor }}
+                          className="h-4 w-4 rounded-full border border-black/25 ring-1 ring-white/25"
+                        />
+                      </span>
+                      <span className="truncate">{preset.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Fonte e Peso */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="voznota-font-select"
-                  className="mb-1.5 block text-xs font-medium text-[#ECF1F4]"
-                >
-                  Tipo de fonte
-                </label>
-                <div className="relative">
-                  <select
-                    id="voznota-font-select"
-                    value={appearance.fontFamily}
-                    onChange={(event) =>
-                      onChangeAppearance({
-                        fontFamily: event.target.value as FontFamilyId,
-                      })
-                    }
-                    className="w-full appearance-none rounded-xl border border-[#2E363E] bg-[#1E2429] px-3 py-2 pr-8 text-xs text-[#ECF1F4] transition-colors duration-150 hover:border-[#3D4752] focus:border-[#19B57A] focus:outline-none"
-                  >
-                    {FONT_OPTIONS.map((option) => (
-                      <option
-                        key={option.id}
-                        value={option.id}
-                        className="bg-[#1E2429] text-[#ECF1F4]"
-                      >
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-[#8B96A1]" />
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="voznota-weight-select"
-                  className="mb-1.5 block text-xs font-medium text-[#ECF1F4]"
-                >
-                  Peso da fonte
-                </label>
-                <div className="relative">
-                  <select
-                    id="voznota-weight-select"
-                    value={appearance.fontWeight}
-                    onChange={(event) =>
-                      onChangeAppearance({
-                        fontWeight: Number(event.target.value) as FontWeightValue,
-                      })
-                    }
-                    className="w-full appearance-none rounded-xl border border-[#2E363E] bg-[#1E2429] px-3 py-2 pr-8 text-xs text-[#ECF1F4] transition-colors duration-150 hover:border-[#3D4752] focus:border-[#19B57A] focus:outline-none"
-                  >
-                    {FONT_WEIGHT_OPTIONS.map((option) => (
-                      <option
-                        key={option.value}
-                        value={option.value}
-                        className="bg-[#1E2429] text-[#ECF1F4]"
-                      >
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-[#8B96A1]" />
-                </div>
-              </div>
-            </div>
-
-            {/* Tamanho e Altura da fonte */}
-            <div className="space-y-3 border-t border-[#272D33] pt-4">
-              <div>
-                <div className="mb-1 flex items-center justify-between text-xs">
+            {/* Cores personalizadas */}
+            <div className="border-t border-[var(--vn-border-subtle)] pt-4">
+              <h3 className="mb-2.5 text-xs font-semibold tracking-wide text-[var(--vn-muted)] uppercase">
+                Cores personalizadas
+              </h3>
+              <div className="grid grid-cols-2 gap-2.5">
+                {colorPickers.map((item) => (
                   <label
-                    htmlFor="voznota-fontsize-range"
-                    className="font-medium text-[#ECF1F4]"
+                    key={item.key}
+                    className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-3 py-2 transition-colors duration-150 hover:border-[var(--vn-accent)]"
                   >
-                    Tamanho da fonte
+                    <div className="min-w-0">
+                      <span className="block truncate text-xs font-medium text-[var(--vn-text)]">
+                        {item.label}
+                      </span>
+                      <span className="block text-[11px] text-[var(--vn-muted)] tabular-nums">
+                        {appearance[item.key]}
+                      </span>
+                    </div>
+                    <input
+                      type="color"
+                      value={appearance[item.key]}
+                      onChange={(event) =>
+                        handleColorChange(item.key, event.target.value)
+                      }
+                      aria-label={item.label}
+                      className="h-7 w-8 shrink-0 cursor-pointer rounded-md border border-[var(--vn-border)] bg-transparent p-0"
+                    />
                   </label>
-                  <span className="text-[#8B96A1] tabular-nums">
-                    {appearance.fontSize} px
-                  </span>
-                </div>
-                <input
-                  id="voznota-fontsize-range"
-                  type="range"
-                  min={12}
-                  max={24}
-                  step={1}
-                  value={appearance.fontSize}
-                  onChange={(event) =>
-                    onChangeAppearance({
-                      fontSize: Number(event.target.value),
-                    })
-                  }
-                  className="h-1.5 w-full cursor-pointer accent-[#19B57A]"
-                />
-              </div>
-
-              <div>
-                <div className="mb-1 flex items-center justify-between text-xs">
-                  <label
-                    htmlFor="voznota-lineheight-range"
-                    className="font-medium text-[#ECF1F4]"
-                  >
-                    Altura da linha da fonte
-                  </label>
-                  <span className="text-[#8B96A1] tabular-nums">
-                    {appearance.lineHeight.toFixed(2).replace('.', ',')}×
-                  </span>
-                </div>
-                <input
-                  id="voznota-lineheight-range"
-                  type="range"
-                  min={1.2}
-                  max={2.2}
-                  step={0.05}
-                  value={appearance.lineHeight}
-                  onChange={(event) =>
-                    onChangeAppearance({
-                      lineHeight: Number(event.target.value),
-                    })
-                  }
-                  className="h-1.5 w-full cursor-pointer accent-[#19B57A]"
-                />
+                ))}
               </div>
             </div>
 
-            {/* Largura e Altura dos retângulos (cards) */}
-            <div className="space-y-3 border-t border-[#272D33] pt-4">
-              <h3 className="text-xs font-semibold tracking-wide text-[#8B96A1] uppercase">
-                Retângulos das notas
+            {/* Visual e dimensões dos retângulos */}
+            <div className="space-y-3 border-t border-[var(--vn-border-subtle)] pt-4">
+              <h3 className="text-xs font-semibold tracking-wide text-[var(--vn-muted)] uppercase">
+                Visual dos retângulos
               </h3>
 
               <div>
                 <div className="mb-1 flex items-center justify-between text-xs">
                   <label
                     htmlFor="voznota-cardwidth-range"
-                    className="font-medium text-[#ECF1F4]"
+                    className="font-medium text-[var(--vn-text)]"
                   >
                     Largura dos retângulos
                   </label>
-                  <span className="text-[#8B96A1] tabular-nums">
+                  <span className="text-[var(--vn-muted)] tabular-nums">
                     {appearance.cardWidthPercent}%
                   </span>
                 </div>
@@ -457,7 +535,8 @@ export function SettingsModal({
                       cardWidthPercent: Number(event.target.value),
                     })
                   }
-                  className="h-1.5 w-full cursor-pointer accent-[#19B57A]"
+                  style={{ accentColor: appearance.accentColor }}
+                  className="h-1.5 w-full cursor-pointer"
                 />
               </div>
 
@@ -465,11 +544,11 @@ export function SettingsModal({
                 <div className="mb-1 flex items-center justify-between text-xs">
                   <label
                     htmlFor="voznota-cardheight-range"
-                    className="font-medium text-[#ECF1F4]"
+                    className="font-medium text-[var(--vn-text)]"
                   >
                     Altura mínima dos retângulos
                   </label>
-                  <span className="text-[#8B96A1] tabular-nums">
+                  <span className="text-[var(--vn-muted)] tabular-nums">
                     {appearance.cardMinHeight === 0
                       ? 'Automática'
                       : `${appearance.cardMinHeight} px`}
@@ -487,49 +566,329 @@ export function SettingsModal({
                       cardMinHeight: Number(event.target.value),
                     })
                   }
-                  className="h-1.5 w-full cursor-pointer accent-[#19B57A]"
+                  style={{ accentColor: appearance.accentColor }}
+                  className="h-1.5 w-full cursor-pointer"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-cardpad-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Respiro interno
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.cardPaddingY} px
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-cardpad-range"
+                    type="range"
+                    min={6}
+                    max={36}
+                    step={2}
+                    value={appearance.cardPaddingY}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        cardPaddingY: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-cardgap-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Distância entre notas
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.cardGap} px
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-cardgap-range"
+                    type="range"
+                    min={4}
+                    max={28}
+                    step={2}
+                    value={appearance.cardGap}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        cardGap: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-cardradius-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Cantos arredondados
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.cardRadius} px
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-cardradius-range"
+                    type="range"
+                    min={0}
+                    max={24}
+                    step={2}
+                    value={appearance.cardRadius}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        cardRadius: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="voznota-cardborder-range"
+                      className="font-medium text-[var(--vn-text)]"
+                    >
+                      Espessura da borda
+                    </label>
+                    <span className="text-[var(--vn-muted)] tabular-nums">
+                      {appearance.cardBorderWidth === 0
+                        ? 'Sem borda'
+                        : `${appearance.cardBorderWidth} px`}
+                    </span>
+                  </div>
+                  <input
+                    id="voznota-cardborder-range"
+                    type="range"
+                    min={0}
+                    max={3}
+                    step={1}
+                    value={appearance.cardBorderWidth}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        cardBorderWidth: Number(event.target.value),
+                      })
+                    }
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="voznota-shadow-select"
+                  className="mb-1.5 block text-xs font-medium text-[var(--vn-text)]"
+                >
+                  Sombra dos retângulos
+                </label>
+                <div className="relative">
+                  <select
+                    id="voznota-shadow-select"
+                    value={appearance.cardShadow}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        cardShadow: event.target.value as CardShadowStyle,
+                      })
+                    }
+                    className="w-full appearance-none rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-3 py-2 pr-8 text-xs text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)] focus:border-[var(--vn-accent)] focus:outline-none"
+                  >
+                    {CARD_SHADOW_OPTIONS.map((option) => (
+                      <option
+                        key={option.value}
+                        value={option.value}
+                        style={{
+                          backgroundColor: appearance.cardBgColor,
+                          color: appearance.textColor,
+                        }}
+                      >
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-[var(--vn-muted)]" />
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t border-[var(--vn-border-subtle)] pt-3">
+              <button
+                type="button"
+                onClick={onResetAppearance}
+                className="flex min-h-[38px] w-full items-center justify-center rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-4 text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:text-[var(--vn-text)]"
+              >
+                Restaurar cores e visual padrão
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'font' && (
+          <div className="mt-5 space-y-5">
+            {renderLivePreview()}
+
+            {/* Fonte e Peso */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="voznota-font-select"
+                  className="mb-1.5 block text-xs font-medium text-[var(--vn-text)]"
+                >
+                  Tipo de fonte
+                </label>
+                <div className="relative">
+                  <select
+                    id="voznota-font-select"
+                    value={appearance.fontFamily}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        fontFamily: event.target.value as FontFamilyId,
+                      })
+                    }
+                    className="w-full appearance-none rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-3 py-2 pr-8 text-xs text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)] focus:border-[var(--vn-accent)] focus:outline-none"
+                  >
+                    {FONT_OPTIONS.map((option) => (
+                      <option
+                        key={option.id}
+                        value={option.id}
+                        style={{
+                          backgroundColor: appearance.cardBgColor,
+                          color: appearance.textColor,
+                        }}
+                      >
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-[var(--vn-muted)]" />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="voznota-weight-select"
+                  className="mb-1.5 block text-xs font-medium text-[var(--vn-text)]"
+                >
+                  Peso da fonte
+                </label>
+                <div className="relative">
+                  <select
+                    id="voznota-weight-select"
+                    value={appearance.fontWeight}
+                    onChange={(event) =>
+                      onChangeAppearance({
+                        fontWeight: Number(event.target.value) as FontWeightValue,
+                      })
+                    }
+                    className="w-full appearance-none rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-3 py-2 pr-8 text-xs text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)] focus:border-[var(--vn-accent)] focus:outline-none"
+                  >
+                    {FONT_WEIGHT_OPTIONS.map((option) => (
+                      <option
+                        key={option.value}
+                        value={option.value}
+                        style={{
+                          backgroundColor: appearance.cardBgColor,
+                          color: appearance.textColor,
+                        }}
+                      >
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-[var(--vn-muted)]" />
+                </div>
+              </div>
+            </div>
+
+            {/* Tamanho e Altura da fonte */}
+            <div className="space-y-3 border-t border-[var(--vn-border-subtle)] pt-4">
+              <div>
+                <div className="mb-1 flex items-center justify-between text-xs">
+                  <label
+                    htmlFor="voznota-fontsize-range"
+                    className="font-medium text-[var(--vn-text)]"
+                  >
+                    Tamanho da fonte
+                  </label>
+                  <span className="text-[var(--vn-muted)] tabular-nums">
+                    {appearance.fontSize} px
+                  </span>
+                </div>
+                <input
+                  id="voznota-fontsize-range"
+                  type="range"
+                  min={12}
+                  max={24}
+                  step={1}
+                  value={appearance.fontSize}
+                  onChange={(event) =>
+                    onChangeAppearance({
+                      fontSize: Number(event.target.value),
+                    })
+                  }
+                  style={{ accentColor: appearance.accentColor }}
+                  className="h-1.5 w-full cursor-pointer"
                 />
               </div>
 
               <div>
                 <div className="mb-1 flex items-center justify-between text-xs">
                   <label
-                    htmlFor="voznota-cardpad-range"
-                    className="font-medium text-[#ECF1F4]"
+                    htmlFor="voznota-lineheight-range"
+                    className="font-medium text-[var(--vn-text)]"
                   >
-                    Espaçamento interno vertical
+                    Altura da linha da fonte
                   </label>
-                  <span className="text-[#8B96A1] tabular-nums">
-                    {appearance.cardPaddingY} px
+                  <span className="text-[var(--vn-muted)] tabular-nums">
+                    {appearance.lineHeight.toFixed(2).replace('.', ',')}×
                   </span>
                 </div>
                 <input
-                  id="voznota-cardpad-range"
+                  id="voznota-lineheight-range"
                   type="range"
-                  min={6}
-                  max={36}
-                  step={2}
-                  value={appearance.cardPaddingY}
+                  min={1.2}
+                  max={2.2}
+                  step={0.05}
+                  value={appearance.lineHeight}
                   onChange={(event) =>
                     onChangeAppearance({
-                      cardPaddingY: Number(event.target.value),
+                      lineHeight: Number(event.target.value),
                     })
                   }
-                  className="h-1.5 w-full cursor-pointer accent-[#19B57A]"
+                  style={{ accentColor: appearance.accentColor }}
+                  className="h-1.5 w-full cursor-pointer"
                 />
               </div>
             </div>
 
             {/* Horário ("Hoje, 21:57") */}
-            <div className="space-y-3 border-t border-[#272D33] pt-4">
-              <h3 className="text-xs font-semibold tracking-wide text-[#8B96A1] uppercase">
+            <div className="space-y-3 border-t border-[var(--vn-border-subtle)] pt-4">
+              <h3 className="text-xs font-semibold tracking-wide text-[var(--vn-muted)] uppercase">
                 Horário (ex: Hoje, 21:57)
               </h3>
 
               <div>
                 <label
                   htmlFor="voznota-tspos-select"
-                  className="mb-1.5 block text-xs font-medium text-[#ECF1F4]"
+                  className="mb-1.5 block text-xs font-medium text-[var(--vn-text)]"
                 >
                   Posicionamento do horário
                 </label>
@@ -543,19 +902,22 @@ export function SettingsModal({
                           .value as TimestampPosition,
                       })
                     }
-                    className="w-full appearance-none rounded-xl border border-[#2E363E] bg-[#1E2429] px-3 py-2 pr-8 text-xs text-[#ECF1F4] transition-colors duration-150 hover:border-[#3D4752] focus:border-[#19B57A] focus:outline-none"
+                    className="w-full appearance-none rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-3 py-2 pr-8 text-xs text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)] focus:border-[var(--vn-accent)] focus:outline-none"
                   >
                     {TIMESTAMP_POSITION_OPTIONS.map((option) => (
                       <option
                         key={option.value}
                         value={option.value}
-                        className="bg-[#1E2429] text-[#ECF1F4]"
+                        style={{
+                          backgroundColor: appearance.cardBgColor,
+                          color: appearance.textColor,
+                        }}
                       >
                         {option.label}
                       </option>
                     ))}
                   </select>
-                  <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-[#8B96A1]" />
+                  <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-[var(--vn-muted)]" />
                 </div>
               </div>
 
@@ -564,11 +926,11 @@ export function SettingsModal({
                   <div className="mb-1 flex items-center justify-between text-xs">
                     <label
                       htmlFor="voznota-tssize-range"
-                      className="font-medium text-[#ECF1F4]"
+                      className="font-medium text-[var(--vn-text)]"
                     >
                       Tamanho do horário
                     </label>
-                    <span className="text-[#8B96A1] tabular-nums">
+                    <span className="text-[var(--vn-muted)] tabular-nums">
                       {appearance.timestampSize} px
                     </span>
                   </div>
@@ -584,29 +946,32 @@ export function SettingsModal({
                         timestampSize: Number(event.target.value),
                       })
                     }
-                    className="h-1.5 w-full cursor-pointer accent-[#19B57A]"
+                    style={{ accentColor: appearance.accentColor }}
+                    className="h-1.5 w-full cursor-pointer"
                   />
                 </div>
               )}
             </div>
 
-            <div className="border-t border-[#272D33] pt-3">
+            <div className="border-t border-[var(--vn-border-subtle)] pt-3">
               <button
                 type="button"
                 onClick={onResetAppearance}
-                className="flex min-h-[38px] w-full items-center justify-center rounded-xl border border-[#2E363E] bg-[#1E2429] px-4 text-xs font-medium text-[#A8B2BC] transition-colors duration-150 hover:border-[#3D4752] hover:bg-[#232A30] hover:text-[#ECF1F4]"
+                className="flex min-h-[38px] w-full items-center justify-center rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-4 text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:text-[var(--vn-text)]"
               >
                 Restaurar aparência padrão
               </button>
             </div>
           </div>
-        ) : (
+        )}
+
+        {activeTab === 'general' && (
           <div className="mt-5 space-y-5">
             {/* 1. Idioma da transcrição */}
             <div>
               <label
                 htmlFor="voznota-language-select"
-                className="mb-2 block text-sm font-medium text-[#ECF1F4]"
+                className="mb-2 block text-sm font-medium text-[var(--vn-text)]"
               >
                 Idioma
               </label>
@@ -617,19 +982,22 @@ export function SettingsModal({
                   onChange={(event) =>
                     onChangeLanguage(event.target.value as SpeechLanguage)
                   }
-                  className="w-full appearance-none rounded-xl border border-[#2E363E] bg-[#1E2429] px-3.5 py-2.5 pr-10 text-sm text-[#ECF1F4] transition-colors duration-150 hover:border-[#3D4752] focus:border-[#19B57A] focus:outline-none"
+                  className="w-full appearance-none rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-3.5 py-2.5 pr-10 text-sm text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)] focus:border-[var(--vn-accent)] focus:outline-none"
                 >
                   {LANGUAGE_OPTIONS.map((option) => (
                     <option
                       key={option.value}
                       value={option.value}
-                      className="bg-[#1E2429] text-[#ECF1F4]"
+                      style={{
+                        backgroundColor: appearance.cardBgColor,
+                        color: appearance.textColor,
+                      }}
                     >
                       {option.label}
                     </option>
                   ))}
                 </select>
-                <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-[#8B96A1]" />
+                <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-[var(--vn-muted)]" />
               </div>
             </div>
 
@@ -637,7 +1005,7 @@ export function SettingsModal({
             <div className="flex items-center justify-between gap-4">
               <span
                 id="sound-feedback-label"
-                className="text-sm font-medium text-[#ECF1F4]"
+                className="text-sm font-medium text-[var(--vn-text)]"
               >
                 Sons de feedback
               </span>
@@ -647,10 +1015,18 @@ export function SettingsModal({
                 aria-checked={settings.soundFeedback}
                 aria-labelledby="sound-feedback-label"
                 onClick={onToggleSoundFeedback}
+                style={
+                  settings.soundFeedback
+                    ? {
+                        borderColor: 'var(--vn-accent)',
+                        backgroundColor: 'var(--vn-accent)',
+                      }
+                    : undefined
+                }
                 className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150 ${
                   settings.soundFeedback
-                    ? 'border-[#19B57A] bg-[#19B57A]'
-                    : 'border-[#2E363E] bg-[#1E2429]'
+                    ? ''
+                    : 'border-[var(--vn-border)] bg-[var(--vn-card)]'
                 }`}
               >
                 <span
@@ -662,29 +1038,29 @@ export function SettingsModal({
             </div>
 
             {/* 3. Backup e exportação */}
-            <div className="border-t border-[#272D33] pt-4">
-              <h3 className="mb-3 text-sm font-medium text-[#ECF1F4]">
+            <div className="border-t border-[var(--vn-border-subtle)] pt-4">
+              <h3 className="mb-3 text-sm font-medium text-[var(--vn-text)]">
                 Backup e exportação
               </h3>
               <div className="flex flex-col gap-2">
                 <button
                   type="button"
                   onClick={handleExportJson}
-                  className="flex min-h-[42px] w-full items-center justify-center rounded-xl border border-[#2E363E] bg-[#1E2429] px-4 text-sm font-medium text-[#ECF1F4] transition-colors duration-150 hover:border-[#3D4752] hover:bg-[#232A30]"
+                  className="flex min-h-[42px] w-full items-center justify-center rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-4 text-sm font-medium text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:bg-[var(--vn-surface-alt)]"
                 >
                   Exportar (.json)
                 </button>
                 <button
                   type="button"
                   onClick={handleTriggerImport}
-                  className="flex min-h-[42px] w-full items-center justify-center rounded-xl border border-[#2E363E] bg-[#1E2429] px-4 text-sm font-medium text-[#ECF1F4] transition-colors duration-150 hover:border-[#3D4752] hover:bg-[#232A30]"
+                  className="flex min-h-[42px] w-full items-center justify-center rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-4 text-sm font-medium text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:bg-[var(--vn-surface-alt)]"
                 >
                   Importar (.json)
                 </button>
                 <button
                   type="button"
                   onClick={handleExportMarkdown}
-                  className="flex min-h-[42px] w-full items-center justify-center rounded-xl border border-[#2E363E] bg-[#1E2429] px-4 text-sm font-medium text-[#ECF1F4] transition-colors duration-150 hover:border-[#3D4752] hover:bg-[#232A30]"
+                  className="flex min-h-[42px] w-full items-center justify-center rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-4 text-sm font-medium text-[var(--vn-text)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:bg-[var(--vn-surface-alt)]"
                 >
                   Exportar (.md)
                 </button>
@@ -703,10 +1079,19 @@ export function SettingsModal({
                 <p
                   role="status"
                   aria-live="polite"
+                  style={
+                    feedback.tone === 'success'
+                      ? {
+                          borderColor: 'var(--vn-accent)',
+                          backgroundColor: 'var(--vn-accent-soft)',
+                          color: 'var(--vn-accent)',
+                        }
+                      : undefined
+                  }
                   className={`mt-3 rounded-lg border px-3 py-2 text-xs font-medium ${
                     feedback.tone === 'error'
-                      ? 'border-[#E05252]/40 bg-[#3A1E20]/70 text-[#F4A3A3]'
-                      : 'border-[#19B57A]/40 bg-[#112D24]/80 text-[#7CE5BA]'
+                      ? 'border-[#E05252]/40 bg-[#3A1E20]/80 text-[#F4A3A3]'
+                      : ''
                   }`}
                 >
                   {feedback.text}
@@ -715,7 +1100,7 @@ export function SettingsModal({
             </div>
 
             {/* 4. Resumo de armazenamento */}
-            <p className="text-xs text-[#8B96A1] tabular-nums">
+            <p className="text-xs text-[var(--vn-muted)] tabular-nums">
               Armazenamento: {formatNoteCount(noteCount)} • {storageSizeLabel}
             </p>
 

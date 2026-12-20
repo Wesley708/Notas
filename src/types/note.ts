@@ -21,6 +21,17 @@ export type TimestampPosition =
   | 'bottom-right'
   | 'hidden';
 
+export type ThemePresetId =
+  | 'graphite'
+  | 'midnight'
+  | 'violet'
+  | 'amber'
+  | 'rose'
+  | 'light'
+  | 'custom';
+
+export type CardShadowStyle = 'none' | 'soft' | 'strong';
+
 export interface AppearanceSettings {
   fontFamily: FontFamilyId;
   fontWeight: FontWeightValue;
@@ -29,8 +40,25 @@ export interface AppearanceSettings {
   cardWidthPercent: number;
   cardMinHeight: number;
   cardPaddingY: number;
+  cardGap: number;
+  cardRadius: number;
+  cardBorderWidth: number;
+  cardShadow: CardShadowStyle;
   timestampSize: number;
   timestampPosition: TimestampPosition;
+  themeId: ThemePresetId;
+  bgColor: string;
+  cardBgColor: string;
+  borderColor: string;
+  accentColor: string;
+  textColor: string;
+  mutedTextColor: string;
+}
+
+export interface NoteFolder {
+  id: string;
+  name: string;
+  createdAt: number;
 }
 
 export interface NoteImage {
@@ -48,6 +76,7 @@ export interface Note {
   durationSec: number | null;
   images?: NoteImage[];
   order?: number;
+  folderId?: string;
 }
 
 export interface VozNotaSettings {
@@ -59,10 +88,9 @@ export interface VozNotaSettings {
 export interface VozNotaStorage {
   version: 1;
   notes: Note[];
-  settings: VozNotaStorageSettingsCompat;
+  folders?: NoteFolder[];
+  settings: VozNotaSettings;
 }
-
-type VozNotaStorageSettingsCompat = VozNotaSettings;
 
 export const STORAGE_KEY = 'voznota_v1';
 
@@ -74,8 +102,19 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   cardWidthPercent: 100,
   cardMinHeight: 0,
   cardPaddingY: 14,
+  cardGap: 12,
+  cardRadius: 12,
+  cardBorderWidth: 1,
+  cardShadow: 'none',
   timestampSize: 12,
   timestampPosition: 'top-left',
+  themeId: 'graphite',
+  bgColor: '#161A1D',
+  cardBgColor: '#1E2429',
+  borderColor: '#2E363E',
+  accentColor: '#19B57A',
+  textColor: '#ECF1F4',
+  mutedTextColor: '#8B96A1',
 };
 
 export const DEFAULT_SETTINGS: VozNotaSettings = {
@@ -87,5 +126,6 @@ export const DEFAULT_SETTINGS: VozNotaSettings = {
 export const DEFAULT_STORAGE: VozNotaStorage = {
   version: 1,
   notes: [],
+  folders: [],
   settings: DEFAULT_SETTINGS,
 };

@@ -94,7 +94,7 @@ export function LiveDraftDrawer({
         {draftImages.map((image) => (
           <div
             key={image.id}
-            className="group relative h-20 w-20 overflow-hidden rounded-lg border border-[#2E363E] bg-[#161A1D]"
+            className="group relative h-20 w-20 overflow-hidden rounded-lg border border-[var(--vn-border)] bg-[var(--vn-bg)]"
           >
             <button
               type="button"
@@ -125,20 +125,21 @@ export function LiveDraftDrawer({
 
   return (
     <div
-      className="vn-animate-fade-up shrink-0 border-t border-[#272D33] bg-[#14191C] px-4 pt-2.5 pb-2 sm:px-6 lg:px-8"
+      className="vn-animate-fade-up shrink-0 border-t border-[var(--vn-border-subtle)] bg-[var(--vn-surface-alt)] px-4 pt-2.5 pb-2 sm:px-6 lg:px-8"
       aria-live={isRecording ? 'polite' : 'off'}
     >
       {isTextMode || isEditing ? (
-        <div className="rounded-xl border border-[#2E363E] bg-[#1E2429] px-3.5 py-2.5 focus-within:border-[#19B57A]">
+        <div className="rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-3.5 py-2.5 focus-within:border-[var(--vn-accent)]">
           <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="truncate text-xs font-medium text-[#8B96A1]">
+            <span className="truncate text-xs font-medium text-[var(--vn-muted)]">
               {statusLabel}
             </span>
             {!isTextMode && (
               <button
                 type="button"
                 onClick={onFinishEdit}
-                className="shrink-0 text-xs font-medium text-[#19B57A] transition-colors duration-150 hover:text-[#5EE0AC]"
+                style={{ color: 'var(--vn-accent)' }}
+                className="shrink-0 text-xs font-medium transition-opacity duration-150 hover:opacity-80"
               >
                 Concluir edição
               </button>
@@ -163,16 +164,16 @@ export function LiveDraftDrawer({
                 ? 'Escreva uma nota ou cole uma foto (Ctrl+V)... Use #tag para organizar.'
                 : 'Corrija o texto transcrito antes de salvar...'
             }
-            className="vn-scroll w-full resize-none bg-transparent text-[15px] leading-relaxed text-[#ECF1F4] placeholder-[#66717C] focus:outline-none"
+            className="vn-scroll w-full resize-none bg-transparent text-[15px] leading-relaxed text-[var(--vn-text)] placeholder:text-[var(--vn-muted)] placeholder:opacity-70 focus:outline-none"
           />
 
           {showInlineActions && (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#272D33] pt-2">
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--vn-border-subtle)] pt-2">
               <button
                 type="button"
                 onClick={onAddImages}
                 aria-label="Adicionar foto"
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#2E363E] px-3 text-xs font-medium text-[#A8B2BC] transition-colors duration-150 hover:border-[#3D4752] hover:bg-[#232A30] hover:text-[#ECF1F4] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--vn-border)] px-3 text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:border-[var(--vn-accent)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] whitespace-nowrap shrink-0"
               >
                 <ImageIcon className="h-3.5 w-3.5" />
                 Foto
@@ -182,7 +183,7 @@ export function LiveDraftDrawer({
                 <button
                   type="button"
                   onClick={onCancel}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#2E363E] px-3 text-xs font-medium text-[#8B96A1] transition-colors duration-150 hover:bg-[#232A30] hover:text-[#ECF1F4] whitespace-nowrap shrink-0"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--vn-border)] px-3 text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] whitespace-nowrap shrink-0"
                 >
                   <CloseIcon className="h-3.5 w-3.5" />
                   Cancelar
@@ -191,7 +192,11 @@ export function LiveDraftDrawer({
                   type="button"
                   onClick={onSave}
                   disabled={!hasContent}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#19B57A] px-3.5 text-xs font-semibold text-[#071A12] transition-colors duration-150 hover:bg-[#1FA875] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
+                  style={{
+                    backgroundColor: 'var(--vn-accent)',
+                    color: 'var(--vn-accent-ink)',
+                  }}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
                 >
                   <CheckIcon className="h-3.5 w-3.5" />
                   Salvar
@@ -201,9 +206,9 @@ export function LiveDraftDrawer({
           )}
         </div>
       ) : (
-        <div className="rounded-xl border border-[#272D33] bg-[#181E22] px-3.5 py-2.5">
+        <div className="rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-3.5 py-2.5">
           <div className="mb-1 flex items-center justify-between gap-2">
-            <span className="truncate text-xs text-[#8B96A1]">
+            <span className="truncate text-xs text-[var(--vn-muted)]">
               {statusLabel}
             </span>
             {!isSupported && (
@@ -227,20 +232,20 @@ export function LiveDraftDrawer({
             role="button"
             tabIndex={0}
             aria-label="Clique para pausar e editar o texto transcrito"
-            className="vn-scroll max-h-24 min-h-[26px] cursor-text overflow-y-auto rounded-md text-[15px] leading-relaxed transition-colors duration-150 hover:bg-[#1E2429]/60"
+            className="vn-scroll max-h-24 min-h-[26px] cursor-text overflow-y-auto rounded-md text-[15px] leading-relaxed transition-colors duration-150 hover:bg-[var(--vn-surface-alt)]"
           >
             {hasVoiceText ? (
               <p className="break-words">
                 {finalText && (
-                  <span className="text-[#ECF1F4]">{finalText}</span>
+                  <span className="text-[var(--vn-text)]">{finalText}</span>
                 )}
                 {finalText && interimText && ' '}
                 {interimText && (
-                  <span className="italic text-[#8B96A1]">{interimText}</span>
+                  <span className="italic text-[var(--vn-muted)]">{interimText}</span>
                 )}
               </p>
             ) : (
-              <p className="text-sm italic text-[#66717C]">
+              <p className="text-sm italic text-[var(--vn-muted)] opacity-80">
                 {isPaused
                   ? 'Gravação pausada. Clique aqui para digitar ou retome para falar.'
                   : 'Fale agora para transcrever ao vivo...'}
@@ -249,11 +254,11 @@ export function LiveDraftDrawer({
           </div>
 
           {showInlineActions && (
-            <div className="mt-2.5 flex items-center justify-end gap-2 border-t border-[#272D33] pt-2">
+            <div className="mt-2.5 flex items-center justify-end gap-2 border-t border-[var(--vn-border-subtle)] pt-2">
               <button
                 type="button"
                 onClick={onCancel}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#2E363E] px-3 text-xs font-medium text-[#8B96A1] transition-colors duration-150 hover:bg-[#232A30] hover:text-[#ECF1F4] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--vn-border)] px-3 text-xs font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] whitespace-nowrap shrink-0"
               >
                 <CloseIcon className="h-3.5 w-3.5" />
                 Descartar
@@ -262,7 +267,11 @@ export function LiveDraftDrawer({
                 type="button"
                 onClick={onSave}
                 disabled={!hasVoiceText && !hasImages}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#19B57A] px-3 text-xs font-semibold text-[#071A12] transition-colors duration-150 hover:bg-[#1FA875] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
+                style={{
+                  backgroundColor: 'var(--vn-accent)',
+                  color: 'var(--vn-accent-ink)',
+                }}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
               >
                 <CheckIcon className="h-3.5 w-3.5" />
                 Salvar
