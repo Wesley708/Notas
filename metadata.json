@@ -1,6 +1,6 @@
 {
   "name": "VozNota",
   "description": "Aplicativo web minimalista de notas rápidas em tema escuro com destaque verde-esmeralda e armazenamento local.",
-  "requestFramePermissions": ["microphone", "display-capture"],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

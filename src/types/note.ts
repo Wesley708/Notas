@@ -155,7 +155,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   composerFontSize: 15,
   micButtonSize: 48,
   bottomBarPaddingY: 10,
-  showShortcutHints: true,
+  showShortcutHints: false,
 };
 
 export const DEFAULT_SETTINGS: VozNotaSettings = {

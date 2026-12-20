@@ -18,12 +18,11 @@ import {
   CheckIcon,
   CloseIcon,
   CopyIcon,
-  FolderIcon,
   GripIcon,
   ImageIcon,
-  MicIcon,
   PinFilledIcon,
   PinOutlineIcon,
+  ScissorsIcon,
   StopSquareIcon,
   TrashIcon,
   VolumeIcon,
@@ -34,7 +33,6 @@ interface NoteCardProps {
   searchQuery: string;
   activeTag: string | null;
   folders?: NoteFolder[];
-  principalName?: string;
   appearance?: AppearanceSettings;
   isDragged?: boolean;
   dropPosition?: 'before' | 'after' | null;
@@ -42,9 +40,9 @@ interface NoteCardProps {
   onSaveEdit: (id: string, text: string, images?: NoteImage[]) => void;
   onTogglePin: (id: string) => void;
   onDelete: (id: string) => void;
+  onCut?: (id: string) => void;
   onTagClick: (tag: string) => void;
   onPreviewImage: (image: NoteImage) => void;
-  onMoveToFolder?: (noteId: string, folderId: string | undefined) => void;
   onToggleSpeak?: (id: string, text: string) => void;
   onCopyError?: (message: string) => void;
   onDragStartNote?: (id: string) => void;
@@ -112,7 +110,6 @@ export function NoteCard({
   searchQuery,
   activeTag,
   folders = [],
-  principalName = 'Principal',
   appearance = DEFAULT_APPEARANCE,
   isDragged = false,
   dropPosition = null,
@@ -120,9 +117,9 @@ export function NoteCard({
   onSaveEdit,
   onTogglePin,
   onDelete,
+  onCut,
   onTagClick,
   onPreviewImage,
-  onMoveToFolder,
   onToggleSpeak,
   onCopyError,
   onDragStartNote,
@@ -134,14 +131,12 @@ export function NoteCard({
   const [copied, setCopied] = useState(false);
   const [draftText, setDraftText] = useState(note.text);
   const [isFocused, setIsFocused] = useState(false);
-  const [isFolderMenuOpen, setIsFolderMenuOpen] = useState(false);
   const copiedTimerRef = useRef<number | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const pendingTextRef = useRef<string | null>(null);
   const cardRef = useRef<HTMLElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const folderMenuRef = useRef<HTMLDivElement>(null);
 
   const noteImages = note.images ?? [];
   const hasNoteImages = noteImages.length > 0;
@@ -149,31 +144,6 @@ export function NoteCard({
   const currentFolder = note.folderId
     ? folders.find((folder) => folder.id === note.folderId) ?? null
     : null;
-
-  useEffect(() => {
-    if (!isFolderMenuOpen) {
-      return undefined;
-    }
-    const handlePointerDown = (event: MouseEvent) => {
-      if (
-        folderMenuRef.current &&
-        !folderMenuRef.current.contains(event.target as Node)
-      ) {
-        setIsFolderMenuOpen(false);
-      }
-    };
-    const handleEsc = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsFolderMenuOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', handlePointerDown);
-    window.addEventListener('keydown', handleEsc);
-    return () => {
-      window.removeEventListener('mousedown', handlePointerDown);
-      window.removeEventListener('keydown', handleEsc);
-    };
-  }, [isFolderMenuOpen]);
 
   // Mantém o rascunho sincronizado com alterações externas quando não está digitando
   useEffect(() => {
@@ -330,6 +300,27 @@ export function NoteCard({
     }, 2000);
   };
 
+  const handleCut = async () => {
+    const textToCut = draftText.trim();
+    if (!textToCut) {
+      onCopyError?.('Esta nota contém apenas foto.');
+      return;
+    }
+
+    flushPendingSave(draftText);
+    const ok = await copyTextSafely(textToCut);
+    if (!ok) {
+      onCopyError?.('Não foi possível recortar o texto automaticamente.');
+      return;
+    }
+
+    if (onCut) {
+      onCut(note.id);
+    } else {
+      onDelete(note.id);
+    }
+  };
+
   const handleAttachImages = async (files: File[]) => {
     const validImages = files.filter((file) => file.type.startsWith('image/'));
     if (validImages.length === 0) {
@@ -460,9 +451,36 @@ export function NoteCard({
   const isTopRightTimestamp = appearance.timestampPosition === 'top-right';
   const isBottomLeftTimestamp = appearance.timestampPosition === 'bottom-left';
   const isBottomRightTimestamp = appearance.timestampPosition === 'bottom-right';
-  const showTopBadges =
-    note.durationSec !== null || hasNoteImages || currentFolder !== null;
-  const showTopMetadataRow = isTopLeftTimestamp || showTopBadges;
+  const showInlineMeta =
+    isTopLeftTimestamp ||
+    note.durationSec !== null ||
+    hasNoteImages ||
+    currentFolder !== null;
+
+  const metaParts: { key: string; label: string; accent?: boolean }[] = [];
+  if (isTopLeftTimestamp) {
+    metaParts.push({ key: 'time', label: timestampLabel });
+  }
+  if (note.durationSec !== null) {
+    metaParts.push({
+      key: 'voice',
+      label: `Voz ${formatDuration(note.durationSec)}`,
+    });
+  }
+  if (hasNoteImages) {
+    metaParts.push({
+      key: 'images',
+      label:
+        noteImages.length === 1 ? '1 foto' : `${noteImages.length} fotos`,
+    });
+  }
+  if (currentFolder) {
+    metaParts.push({
+      key: 'folder',
+      label: currentFolder.name,
+      accent: true,
+    });
+  }
 
   const textStyle: React.CSSProperties = {
     fontFamily: getFontFamilyStack(appearance.fontFamily),
@@ -492,7 +510,7 @@ export function NoteCard({
         backgroundColor: 'var(--vn-card)',
         boxShadow: getCardShadowCss(appearance.cardShadow),
       }}
-      className={`group/card relative mx-auto flex flex-col justify-between px-3 transition-colors duration-150 sm:px-4 ${
+      className={`group/card relative mx-auto flex flex-col justify-between px-4 transition-colors duration-150 ${
         isDragged ? 'opacity-50' : ''
       }`}
     >
@@ -528,321 +546,82 @@ export function NoteCard({
         tabIndex={-1}
       />
 
-      {/* Alfinete fixo no canto superior direito apenas quando fixada */}
-      {note.pinned && (
-        <span
-          title="Nota fixada"
-          aria-label="Nota fixada"
-          style={{ color: 'var(--vn-accent)' }}
-          className="pointer-events-none absolute top-2.5 right-2.5"
-        >
-          <PinFilledIcon className="h-3.5 w-3.5 rotate-45" />
-        </span>
-      )}
+      {/* Cabeçalho compacto da nota: alça + metadados à esquerda, ações agrupadas à direita */}
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <button
+            type="button"
+            draggable
+            onDragStart={handleHandleDragStart}
+            onDragEnd={handleHandleDragEnd}
+            aria-label="Arrastar nota para reordenar ou mover para guia"
+            title="Arrastar para reordenar, mover para guia ou copiar texto"
+            className="-ml-1.5 flex h-7 w-5 shrink-0 cursor-grab items-center justify-center rounded-md text-[var(--vn-muted)] opacity-60 transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] hover:opacity-100 active:cursor-grabbing"
+          >
+            <GripIcon className="h-3.5 w-3.5" />
+          </button>
 
-      {isTopRightTimestamp && (
-        <div
-          style={{
-            fontSize: `${appearance.timestampSize}px`,
-            color: 'var(--vn-muted)',
-          }}
-          className={`mb-1 flex items-center justify-end tabular-nums ${
-            note.pinned ? 'pr-6' : ''
-          }`}
-        >
-          <span>{timestampLabel}</span>
-        </div>
-      )}
+          {note.pinned && (
+            <span
+              title="Nota fixada"
+              aria-label="Nota fixada"
+              style={{ color: 'var(--vn-accent)' }}
+              className="inline-flex shrink-0 items-center"
+            >
+              <PinFilledIcon className="h-3.5 w-3.5 rotate-45" />
+            </span>
+          )}
 
-      <div className="flex items-start justify-between gap-2 sm:gap-3">
-        {/* Alça para arrastar: reordena dentro do app ou copia o texto ao arrastar para fora */}
-        <button
-          type="button"
-          draggable
-          onDragStart={handleHandleDragStart}
-          onDragEnd={handleHandleDragEnd}
-          aria-label="Arrastar nota para reordenar ou copiar"
-          title="Arrastar para mover ou copiar texto"
-          className="-ml-1 flex h-8 w-6 shrink-0 cursor-grab items-center justify-center rounded-md text-[var(--vn-muted)] opacity-75 transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] hover:opacity-100 active:cursor-grabbing"
-        >
-          <GripIcon className="h-4 w-4" />
-        </button>
-
-        {/* Conteúdo da nota sempre editável */}
-        <div className="min-w-0 flex-1">
-          {showTopMetadataRow && (
+          {showInlineMeta && (
             <div
               style={{
                 fontSize: `${appearance.timestampSize}px`,
                 color: 'var(--vn-muted)',
               }}
-              className="flex flex-wrap items-center gap-2 tabular-nums"
+              className="flex min-w-0 flex-wrap items-center gap-1.5 tabular-nums"
             >
-              {isTopLeftTimestamp && <span>{timestampLabel}</span>}
-              {note.durationSec !== null && (
-                <>
-                  {isTopLeftTimestamp && <span aria-hidden="true">·</span>}
-                  <span className="inline-flex items-center gap-1 rounded-md bg-[var(--vn-surface-alt)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--vn-muted)]">
-                    <MicIcon className="h-3 w-3" />
-                    {formatDuration(note.durationSec)}
-                  </span>
-                </>
-              )}
-              {hasNoteImages && (
-                <>
-                  {(isTopLeftTimestamp || note.durationSec !== null) && (
-                    <span aria-hidden="true">·</span>
+              {metaParts.map((part, idx) => (
+                <span key={part.key} className="inline-flex items-center gap-1.5">
+                  {idx > 0 && (
+                    <span aria-hidden="true" className="opacity-50">
+                      ·
+                    </span>
                   )}
-                  <span className="inline-flex items-center gap-1 rounded-md bg-[var(--vn-surface-alt)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--vn-muted)]">
-                    <ImageIcon className="h-3 w-3" />
-                    {noteImages.length === 1
-                      ? '1 foto'
-                      : `${noteImages.length} fotos`}
-                  </span>
-                </>
-              )}
-              {currentFolder && (
-                <>
-                  {(isTopLeftTimestamp ||
-                    note.durationSec !== null ||
-                    hasNoteImages) && <span aria-hidden="true">·</span>}
                   <span
-                    style={{
-                      backgroundColor: 'var(--vn-accent-soft)',
-                      color: 'var(--vn-accent)',
-                    }}
-                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium"
+                    style={part.accent ? { color: 'var(--vn-accent)' } : undefined}
+                    className={part.accent ? 'font-medium' : undefined}
                   >
-                    <FolderIcon className="h-3 w-3" />
-                    {currentFolder.name}
+                    {part.label}
                   </span>
-                </>
-              )}
-            </div>
-          )}
-
-          {hasNoteImages && (
-            <div
-              className={
-                noteImages.length === 1
-                  ? 'mt-2.5'
-                  : 'mt-2.5 grid max-w-2xl grid-cols-2 gap-2 sm:grid-cols-3'
-              }
-            >
-              {noteImages.map((image) => (
-                <div
-                  key={image.id}
-                  className={`group/img relative overflow-hidden rounded-lg border border-[var(--vn-border)] bg-[var(--vn-bg)] transition-colors duration-150 hover:border-[var(--vn-accent)] ${
-                    noteImages.length === 1 ? 'max-w-md' : 'w-full'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => onPreviewImage(image)}
-                    aria-label={`Abrir foto ${image.name || 'anexada'} em tela cheia`}
-                    className="block w-full cursor-pointer"
-                  >
-                    <img
-                      src={image.dataUrl}
-                      alt={image.name || 'Foto anexada à nota'}
-                      className={`w-full object-cover transition-transform duration-150 group-hover/img:scale-[1.02] ${
-                        noteImages.length === 1 ? 'max-h-72' : 'h-28 sm:h-32'
-                      }`}
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveImage(image.id)}
-                    aria-label="Remover foto da nota"
-                    title="Remover foto"
-                    className="absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/75 text-white opacity-0 transition-opacity duration-150 hover:bg-[#E05252] focus:opacity-100 group-hover/img:opacity-100"
-                  >
-                    <CloseIcon className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                </span>
               ))}
-            </div>
-          )}
-
-          {showSearchHighlight ? (
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => {
-                setIsFocused(true);
-                window.setTimeout(() => {
-                  const el = textareaRef.current;
-                  if (el) {
-                    el.focus();
-                    el.setSelectionRange(el.value.length, el.value.length);
-                  }
-                }, 0);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  setIsFocused(true);
-                  window.setTimeout(() => textareaRef.current?.focus(), 0);
-                }
-              }}
-              style={{ ...textStyle, color: 'var(--vn-text)' }}
-              className="mt-2 cursor-text whitespace-pre-wrap break-words"
-            >
-              {renderHighlightedPiece(draftText, searchQuery, `hl-${note.id}`)}
-            </div>
-          ) : (
-            <div className={hasNoteImages || showTopMetadataRow ? 'mt-1.5' : ''}>
-              <label htmlFor={`note-input-${note.id}`} className="sr-only">
-                Texto da nota (editável automaticamente)
-              </label>
-              <textarea
-                ref={textareaRef}
-                id={`note-input-${note.id}`}
-                rows={1}
-                value={draftText}
-                onChange={handleTextChange}
-                onFocus={() => setIsFocused(true)}
-                onBlur={handleBlur}
-                onPaste={handlePaste}
-                onKeyDown={handleKeyDown}
-                style={{ ...textStyle, color: 'var(--vn-text)' }}
-                placeholder={
-                  hasNoteImages ? 'Adicionar legenda...' : 'Escreva sua nota...'
-                }
-                className="w-full resize-none overflow-hidden rounded-md bg-transparent px-0 py-0.5 placeholder:text-[var(--vn-muted)] placeholder:opacity-65 focus:outline-none"
-              />
-            </div>
-          )}
-
-          {tags.length > 0 && (
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {tags.map((tag) => {
-                const isActiveTag = activeTag === tag;
-                return (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => onTagClick(tag)}
-                    aria-label={`Filtrar pela tag ${tag}`}
-                    aria-pressed={isActiveTag}
-                    style={{
-                      backgroundColor: isActiveTag
-                        ? 'var(--vn-accent-soft)'
-                        : 'var(--vn-surface-alt)',
-                      color: 'var(--vn-accent)',
-                    }}
-                    className="rounded-md px-1.5 py-0.5 text-xs font-medium transition-opacity duration-150 hover:opacity-90"
-                  >
-                    {tag}
-                  </button>
-                );
-              })}
             </div>
           )}
         </div>
 
-        {/* Ações alinhadas à direita */}
-        <div
-          className={`flex shrink-0 items-center gap-0.5 self-start ${
-            note.pinned && !isTopRightTimestamp ? 'pt-3' : ''
-          }`}
-        >
-          {folders.length > 0 && onMoveToFolder && (
-            <div ref={folderMenuRef} className="relative">
-              <button
-                type="button"
-                onClick={() => setIsFolderMenuOpen((open) => !open)}
-                aria-expanded={isFolderMenuOpen}
-                aria-label={
-                  currentFolder
-                    ? `Guia: ${currentFolder.name}. Clique para mover`
-                    : 'Mover nota para outra guia'
-                }
-                title={
-                  currentFolder
-                    ? `Guia: ${currentFolder.name}`
-                    : 'Mover para outra guia'
-                }
-                style={currentFolder ? { color: 'var(--vn-accent)' } : undefined}
-                className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors duration-150 ${
-                  currentFolder
-                    ? 'hover:bg-[var(--vn-accent-soft)]'
-                    : 'text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
-                }`}
-              >
-                <FolderIcon className="h-4 w-4" />
-              </button>
-
-              {isFolderMenuOpen && (
-                <div
-                  role="menu"
-                  aria-label="Mover nota para guia"
-                  className="vn-animate-fade-up absolute top-full right-0 z-30 mt-1 w-44 overflow-hidden rounded-xl border border-[var(--vn-border)] bg-[var(--vn-bg)] p-1 shadow-2xl shadow-black/50"
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      onMoveToFolder(note.id, undefined);
-                      setIsFolderMenuOpen(false);
-                    }}
-                    style={
-                      !note.folderId
-                        ? {
-                            backgroundColor: 'var(--vn-accent-soft)',
-                            color: 'var(--vn-accent)',
-                          }
-                        : undefined
-                    }
-                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors duration-150 ${
-                      !note.folderId
-                        ? ''
-                        : 'text-[var(--vn-text)] hover:bg-[var(--vn-card)]'
-                    }`}
-                  >
-                    <span className="truncate">{principalName}</span>
-                    {!note.folderId && (
-                      <CheckIcon className="h-3.5 w-3.5 shrink-0" />
-                    )}
-                  </button>
-
-                  {folders.map((folder) => {
-                    const isCurrent = note.folderId === folder.id;
-                    return (
-                      <button
-                        key={folder.id}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          onMoveToFolder(note.id, folder.id);
-                          setIsFolderMenuOpen(false);
-                        }}
-                        style={
-                          isCurrent
-                            ? {
-                                backgroundColor: 'var(--vn-accent-soft)',
-                                color: 'var(--vn-accent)',
-                              }
-                            : undefined
-                        }
-                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors duration-150 ${
-                          isCurrent
-                            ? ''
-                            : 'text-[var(--vn-text)] hover:bg-[var(--vn-card)]'
-                        }`}
-                      >
-                        <span className="inline-flex min-w-0 items-center gap-1.5">
-                          <FolderIcon className="h-3.5 w-3.5 shrink-0" />
-                          <span className="truncate">{folder.name}</span>
-                        </span>
-                        {isCurrent && <CheckIcon className="h-3.5 w-3.5 shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+        {/* Ações agrupadas à direita */}
+        <div className="flex shrink-0 items-center gap-0.5 opacity-90 transition-opacity duration-150 sm:opacity-70 sm:focus-within:opacity-100 sm:group-hover/card:opacity-100">
+          {isTopRightTimestamp && (
+            <span
+              style={{
+                fontSize: `${appearance.timestampSize}px`,
+                color: 'var(--vn-muted)',
+              }}
+              className="mr-1.5 tabular-nums"
+            >
+              {timestampLabel}
+            </span>
           )}
+
+          <button
+            type="button"
+            onClick={() => void handleCut()}
+            aria-label="Recortar texto da nota"
+            title={draftText.trim() ? 'Recortar' : 'Sem texto para recortar'}
+            className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]"
+          >
+            <ScissorsIcon className="h-3.5 w-3.5" />
+          </button>
 
           {onToggleSpeak && (
             <button
@@ -869,7 +648,7 @@ export function NoteCard({
                     }
                   : undefined
               }
-              className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors duration-150 ${
+              className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors duration-150 ${
                 isSpeaking
                   ? ''
                   : 'text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
@@ -878,7 +657,7 @@ export function NoteCard({
               {isSpeaking ? (
                 <StopSquareIcon className="h-3.5 w-3.5" />
               ) : (
-                <VolumeIcon className="h-4 w-4" />
+                <VolumeIcon className="h-3.5 w-3.5" />
               )}
             </button>
           )}
@@ -888,9 +667,9 @@ export function NoteCard({
             onClick={() => fileInputRef.current?.click()}
             aria-label="Adicionar foto à nota"
             title="Adicionar foto"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]"
           >
-            <ImageIcon className="h-4 w-4" />
+            <ImageIcon className="h-3.5 w-3.5" />
           </button>
 
           <div className="relative">
@@ -920,16 +699,16 @@ export function NoteCard({
                     }
                   : undefined
               }
-              className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors duration-150 ${
+              className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors duration-150 ${
                 copied
                   ? ''
                   : 'text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
               }`}
             >
               {copied ? (
-                <CheckIcon className="h-4 w-4" />
+                <CheckIcon className="h-3.5 w-3.5" />
               ) : (
-                <CopyIcon className="h-4 w-4" />
+                <CopyIcon className="h-3.5 w-3.5" />
               )}
             </button>
           </div>
@@ -941,13 +720,13 @@ export function NoteCard({
             aria-label={note.pinned ? 'Desafixar nota' : 'Fixar nota no topo'}
             title={note.pinned ? 'Desafixar' : 'Fixar'}
             style={note.pinned ? { color: 'var(--vn-accent)' } : undefined}
-            className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors duration-150 ${
+            className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors duration-150 ${
               note.pinned
                 ? 'hover:bg-[var(--vn-accent-soft)]'
                 : 'text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
             }`}
           >
-            <PinOutlineIcon className="h-4 w-4 rotate-45" />
+            <PinOutlineIcon className="h-3.5 w-3.5 rotate-45" />
           </button>
 
           <button
@@ -955,11 +734,132 @@ export function NoteCard({
             onClick={() => onDelete(note.id)}
             aria-label="Excluir nota"
             title="Excluir"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[#3A1E20] hover:text-[#F48A8A]"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[#3A1E20] hover:text-[#F48A8A]"
           >
-            <TrashIcon className="h-4 w-4" />
+            <TrashIcon className="h-3.5 w-3.5" />
           </button>
         </div>
+      </div>
+
+      {/* Corpo da nota alinhado à largura total do card */}
+      <div className="min-w-0">
+        {hasNoteImages && (
+          <div
+            className={
+              noteImages.length === 1
+                ? 'mb-2'
+                : 'mb-2 grid max-w-2xl grid-cols-2 gap-2 sm:grid-cols-3'
+            }
+          >
+            {noteImages.map((image) => (
+              <div
+                key={image.id}
+                className={`group/img relative overflow-hidden rounded-lg border border-[var(--vn-border)] bg-[var(--vn-bg)] transition-colors duration-150 hover:border-[var(--vn-accent)] ${
+                  noteImages.length === 1 ? 'max-w-md' : 'w-full'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => onPreviewImage(image)}
+                  aria-label={`Abrir foto ${image.name || 'anexada'} em tela cheia`}
+                  className="block w-full cursor-pointer"
+                >
+                  <img
+                    src={image.dataUrl}
+                    alt={image.name || 'Foto anexada à nota'}
+                    className={`w-full object-cover transition-transform duration-150 group-hover/img:scale-[1.02] ${
+                      noteImages.length === 1 ? 'max-h-72' : 'h-28 sm:h-32'
+                    }`}
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveImage(image.id)}
+                  aria-label="Remover foto da nota"
+                  title="Remover foto"
+                  className="absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/75 text-white opacity-0 transition-opacity duration-150 hover:bg-[#E05252] focus:opacity-100 group-hover/img:opacity-100"
+                >
+                  <CloseIcon className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {showSearchHighlight ? (
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => {
+              setIsFocused(true);
+              window.setTimeout(() => {
+                const el = textareaRef.current;
+                if (el) {
+                  el.focus();
+                  el.setSelectionRange(el.value.length, el.value.length);
+                }
+              }, 0);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                setIsFocused(true);
+                window.setTimeout(() => textareaRef.current?.focus(), 0);
+              }
+            }}
+            style={{ ...textStyle, color: 'var(--vn-text)' }}
+            className="cursor-text whitespace-pre-wrap break-words"
+          >
+            {renderHighlightedPiece(draftText, searchQuery, `hl-${note.id}`)}
+          </div>
+        ) : (
+          <div>
+            <label htmlFor={`note-input-${note.id}`} className="sr-only">
+              Texto da nota (editável automaticamente)
+            </label>
+            <textarea
+              ref={textareaRef}
+              id={`note-input-${note.id}`}
+              rows={1}
+              value={draftText}
+              onChange={handleTextChange}
+              onFocus={() => setIsFocused(true)}
+              onBlur={handleBlur}
+              onPaste={handlePaste}
+              onKeyDown={handleKeyDown}
+              style={{ ...textStyle, color: 'var(--vn-text)' }}
+              placeholder={
+                hasNoteImages ? 'Adicionar legenda...' : 'Escreva sua nota...'
+              }
+              className="w-full resize-none overflow-hidden rounded-md bg-transparent px-0 py-0.5 placeholder:text-[var(--vn-muted)] placeholder:opacity-65 focus:outline-none"
+            />
+          </div>
+        )}
+
+        {tags.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap gap-2">
+            {tags.map((tag) => {
+              const isActiveTag = activeTag === tag;
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => onTagClick(tag)}
+                  aria-label={`Filtrar pela tag ${tag}`}
+                  aria-pressed={isActiveTag}
+                  style={{
+                    color: isActiveTag ? 'var(--vn-accent)' : 'var(--vn-muted)',
+                  }}
+                  className={`text-xs font-medium transition-colors duration-150 hover:underline ${
+                    isActiveTag ? 'underline' : 'hover:text-[var(--vn-accent)]'
+                  }`}
+                >
+                  {tag}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {(isBottomLeftTimestamp || isBottomRightTimestamp) && (
@@ -969,7 +869,7 @@ export function NoteCard({
             color: 'var(--vn-muted)',
           }}
           className={`mt-2 flex items-center tabular-nums ${
-            isBottomRightTimestamp ? 'justify-end' : 'justify-start pl-7'
+            isBottomRightTimestamp ? 'justify-end' : 'justify-start'
           }`}
         >
           <span>{timestampLabel}</span>
