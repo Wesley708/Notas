@@ -102,6 +102,8 @@ export interface VozNotaSettings {
   language: SpeechLanguage;
   soundFeedback: boolean;
   speechRate: number;
+  wakeWordEnabled: boolean;
+  wakeWordPhrase: string;
   appearance: AppearanceSettings;
 }
 
@@ -162,6 +164,8 @@ export const DEFAULT_SETTINGS: VozNotaSettings = {
   language: 'pt-BR',
   soundFeedback: true,
   speechRate: 1,
+  wakeWordEnabled: true,
+  wakeWordPhrase: 'nova nota',
   appearance: DEFAULT_APPEARANCE,
 };
 

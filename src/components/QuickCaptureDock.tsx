@@ -24,6 +24,8 @@ interface QuickCaptureDockProps {
   isRecording: boolean;
   isPaused: boolean;
   isSpeechSupported: boolean;
+  isWakeWordStandby?: boolean;
+  wakeWordPhrase?: string;
   isEditingVoiceDraft: boolean;
   hasPendingVoiceDraft: boolean;
   elapsedSec: number;
@@ -64,6 +66,8 @@ export function QuickCaptureDock({
   isRecording,
   isPaused,
   isSpeechSupported,
+  isWakeWordStandby = false,
+  wakeWordPhrase = 'nova nota',
   isEditingVoiceDraft,
   hasPendingVoiceDraft,
   elapsedSec,
@@ -505,7 +509,11 @@ export function QuickCaptureDock({
             onChange={(event) => onChangeDraftText(event.target.value)}
             onKeyDown={onComposerKeyDown}
             onPaste={onComposerPaste}
-            placeholder="Nota ou mensagem..."
+            placeholder={
+              isWakeWordStandby
+                ? `Diga "${wakeWordPhrase}" ou escreva...`
+                : 'Nota ou mensagem...'
+            }
             style={{
               fontSize: `${appearance.composerFontSize}px`,
             }}
@@ -562,14 +570,20 @@ export function QuickCaptureDock({
             title={
               !isSpeechSupported
                 ? 'Reconhecimento de voz requer Chrome, Brave ou Edge'
-                : 'Gravar voz (toque ou segure)'
+                : isWakeWordStandby
+                  ? `Gravar voz (toque ou diga "${wakeWordPhrase}")`
+                  : 'Gravar voz (toque ou segure)'
             }
             style={{
               ...actionButtonStyle,
               backgroundColor: 'var(--vn-accent)',
               color: 'var(--vn-accent-ink)',
             }}
-            className="flex shrink-0 cursor-pointer touch-none select-none items-center justify-center rounded-full shadow-[0_2px_8px_rgba(0,0,0,0.28)] transition-[transform,filter] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:brightness-105 active:scale-95"
+            className={`flex shrink-0 cursor-pointer touch-none select-none items-center justify-center rounded-full shadow-[0_2px_8px_rgba(0,0,0,0.28)] transition-[transform,filter,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:brightness-105 active:scale-95 ${
+              isWakeWordStandby
+                ? 'ring-3 ring-[var(--vn-accent)]/30'
+                : ''
+            }`}
           >
             <MicIcon
               style={{

@@ -44,6 +44,8 @@ interface SettingsModalProps {
   onChangeLanguage: (language: SpeechLanguage) => void;
   onToggleSoundFeedback: () => void;
   onChangeSpeechRate: (rate: number) => void;
+  onToggleWakeWord: () => void;
+  onChangeWakeWordPhrase: (phrase: string) => void;
   onChangeAppearance: (patch: Partial<AppearanceSettings>) => void;
   onResetAppearance: () => void;
   onImportNotes: (
@@ -332,6 +334,8 @@ export function SettingsModal({
   onChangeLanguage,
   onToggleSoundFeedback,
   onChangeSpeechRate,
+  onToggleWakeWord,
+  onChangeWakeWordPhrase,
   onChangeAppearance,
   onResetAppearance,
   onImportNotes,
@@ -354,6 +358,9 @@ export function SettingsModal({
   const [confirmingDeleteAll, setConfirmingDeleteAll] = useState(false);
   const [pasteImportOpen, setPasteImportOpen] = useState(false);
   const [pasteImportText, setPasteImportText] = useState('');
+  const [wakePhraseDraft, setWakePhraseDraft] = useState(
+    settings.wakeWordPhrase,
+  );
   const [resetNotice, setResetNotice] = useState(false);
   const [isTestingVoice, setIsTestingVoice] = useState(false);
   const resetTimerRef = useRef<number | null>(null);
@@ -390,6 +397,10 @@ export function SettingsModal({
       }
     };
   }, []);
+
+  useEffect(() => {
+    setWakePhraseDraft(settings.wakeWordPhrase);
+  }, [settings.wakeWordPhrase]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -1522,6 +1533,82 @@ export function SettingsModal({
                     />
                   </button>
                 </div>
+
+                <section className="space-y-3 border-t border-[var(--vn-border-subtle)] pt-5">
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <span
+                        id="wake-word-label"
+                        className="block text-[13px] font-medium text-[var(--vn-text)]"
+                      >
+                        Iniciar por palavra-chave
+                      </span>
+                      <span className="mt-0.5 block text-[13px] text-[var(--vn-muted)]">
+                        Começa a gravar ao dizer a frase com o app aberto
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={settings.wakeWordEnabled}
+                      aria-labelledby="wake-word-label"
+                      onClick={onToggleWakeWord}
+                      style={
+                        settings.wakeWordEnabled
+                          ? { backgroundColor: 'var(--vn-accent)' }
+                          : undefined
+                      }
+                      className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        settings.wakeWordEnabled ? '' : 'bg-[var(--vn-card)]'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                          settings.wakeWordEnabled
+                            ? 'translate-x-6'
+                            : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {settings.wakeWordEnabled && (
+                    <div className="vn-animate-fade-up pt-1">
+                      <label
+                        htmlFor="voznota-wakeword-input"
+                        className="mb-1.5 block text-[13px] font-medium text-[var(--vn-text)]"
+                      >
+                        Palavra-chave para gravar
+                      </label>
+                      <input
+                        id="voznota-wakeword-input"
+                        type="text"
+                        maxLength={40}
+                        value={wakePhraseDraft}
+                        onChange={(event) => {
+                          const next = event.target.value;
+                          setWakePhraseDraft(next);
+                          if (next.trim()) {
+                            onChangeWakeWordPhrase(next);
+                          }
+                        }}
+                        onBlur={() => {
+                          const trimmed = wakePhraseDraft
+                            .trim()
+                            .replace(/\s+/g, ' ');
+                          const finalPhrase = trimmed || 'nova nota';
+                          setWakePhraseDraft(finalPhrase);
+                          onChangeWakeWordPhrase(finalPhrase);
+                        }}
+                        placeholder="nova nota"
+                        className="w-full rounded-xl border border-transparent bg-[var(--vn-card)] px-3.5 py-2.5 text-[13px] text-[var(--vn-text)] transition-[border-color,background-color] duration-150 hover:border-[var(--vn-border)] focus:border-[var(--vn-accent)] focus:outline-none"
+                      />
+                      <p className="mt-1.5 text-[12px] text-[var(--vn-muted)]">
+                        Ex.: diga “{settings.wakeWordPhrase}” para começar e “salvar nota” ao terminar.
+                      </p>
+                    </div>
+                  )}
+                </section>
 
                 <section className="space-y-3 border-t border-[var(--vn-border-subtle)] pt-5">
                   <RangeField

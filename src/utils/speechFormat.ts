@@ -212,3 +212,66 @@ export function extractVoiceEndCommand(
 
   return { command: null, cleanedText: trimmed };
 }
+
+function stripAccentsLower(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function escapeRegexLiteral(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function extractWakeWordTrigger(
+  rawText: string,
+  wakePhrase: string,
+): { matched: boolean; afterText: string } {
+  const words = stripAccentsLower(wakePhrase)
+    .split(/[\s,.;:!?-]+/)
+    .map((w) => w.replace(/[^a-z0-9]/g, ''))
+    .filter(Boolean);
+
+  if (words.length === 0 || !rawText.trim()) {
+    return { matched: false, afterText: '' };
+  }
+
+  let normalized = '';
+  const mapEnd: number[] = [];
+
+  for (let i = 0; i < rawText.length; ) {
+    const codePoint = rawText.codePointAt(i);
+    if (codePoint === undefined) {
+      break;
+    }
+    const charLen = codePoint > 0xffff ? 2 : 1;
+    const originalChar = rawText.slice(i, i + charLen);
+    const normChar = stripAccentsLower(originalChar);
+    for (let j = 0; j < normChar.length; j += 1) {
+      normalized += normChar[j];
+      mapEnd.push(i + charLen);
+    }
+    i += charLen;
+  }
+
+  const patternBody = words.map(escapeRegexLiteral).join('[\\s,.;:!?-]+');
+  const wakeRegex = new RegExp(
+    `(^|[^a-z0-9])(${patternBody})(?=$|[^a-z0-9])`,
+    'i',
+  );
+  const match = wakeRegex.exec(normalized);
+  if (!match) {
+    return { matched: false, afterText: '' };
+  }
+
+  const endNormIdx = match.index + match[1].length + match[2].length;
+  const origEnd =
+    endNormIdx > 0 ? (mapEnd[endNormIdx - 1] ?? rawText.length) : 0;
+  const afterText = rawText
+    .slice(origEnd)
+    .replace(/^[\s.,!?;:—–-]+/, '')
+    .trim();
+
+  return { matched: true, afterText };
+}

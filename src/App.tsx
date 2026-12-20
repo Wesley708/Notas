@@ -141,6 +141,33 @@ export default function App() {
     };
   }, []);
 
+  const [isPageVisible, setIsPageVisible] = useState<boolean>(() =>
+    typeof document === 'undefined'
+      ? true
+      : document.visibilityState === 'visible',
+  );
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine,
+  );
+  const wakeTriggeredHandlerRef = useRef<() => void>(() => undefined);
+
+  useEffect(() => {
+    const handleVisibility = () => {
+      setIsPageVisible(document.visibilityState === 'visible');
+    };
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
   const handleVoiceCommandProxy = useCallback(
     (command: VoiceEndCommand, text: string, durationSec: number) => {
       voiceCommandHandlerRef.current(command, text, durationSec);
@@ -148,10 +175,16 @@ export default function App() {
     [],
   );
 
+  const handleWakeWordTriggeredProxy = useCallback(() => {
+    wakeTriggeredHandlerRef.current();
+  }, []);
+
   const speech = useSpeechRecognition({
     language: store.settings.language,
+    wakeWordPhrase: store.settings.wakeWordPhrase,
     onNotice: showNotice,
     onVoiceCommand: handleVoiceCommandProxy,
+    onWakeWordTriggered: handleWakeWordTriggeredProxy,
   });
 
   const speechSynth = useSpeechSynthesis({
@@ -1240,6 +1273,44 @@ export default function App() {
   const showVoiceStrip =
     isVoiceSessionActive || hasPendingVoiceDraft || isEditingVoiceDraft;
 
+  useEffect(() => {
+    wakeTriggeredHandlerRef.current = () => {
+      setIsEditingVoiceDraft(false);
+      playFeedbackSound('start', store.settings.soundFeedback);
+    };
+  }, [store.settings.soundFeedback]);
+
+  // Mantém a escuta pela palavra-chave ativa quando o app está visível e ocioso
+  useEffect(() => {
+    const shouldStandby =
+      store.settings.wakeWordEnabled &&
+      speech.isSupported &&
+      !isVoiceSessionActive &&
+      !hasPendingVoiceDraft &&
+      !isEditingVoiceDraft &&
+      !dictatingNoteId &&
+      !speechSynth.speakingNoteId &&
+      isPageVisible &&
+      isOnline &&
+      !speech.standbyBlocked;
+
+    if (shouldStandby) {
+      speech.startStandby();
+    } else if (speech.isStandby) {
+      speech.stopStandby();
+    }
+  }, [
+    dictatingNoteId,
+    hasPendingVoiceDraft,
+    isEditingVoiceDraft,
+    isOnline,
+    isPageVisible,
+    isVoiceSessionActive,
+    speech,
+    speechSynth.speakingNoteId,
+    store.settings.wakeWordEnabled,
+  ]);
+
   // Auto-ajusta a altura da entrada de texto fixa conforme o usuário digita
   useEffect(() => {
     const el = composerInputRef.current;
@@ -2019,6 +2090,49 @@ export default function App() {
     }));
   };
 
+  const handleToggleWakeWord = () => {
+    const nextEnabled = !store.settings.wakeWordEnabled;
+    setStore((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        wakeWordEnabled: nextEnabled,
+      },
+    }));
+    if (nextEnabled) {
+      speech.clearStandbyBlock();
+      if (
+        speech.isSupported &&
+        !isVoiceSessionActive &&
+        !hasPendingVoiceDraft &&
+        !isEditingVoiceDraft &&
+        !dictatingNoteId &&
+        !speechSynth.speakingNoteId &&
+        isPageVisible &&
+        isOnline
+      ) {
+        speech.startStandby({ fromUserGesture: true });
+      }
+      showNotice(
+        `Escuta ativada. Diga "${store.settings.wakeWordPhrase}" para começar a gravar.`,
+      );
+    } else {
+      speech.stopStandby();
+      showNotice('Escuta por palavra-chave desativada.');
+    }
+  };
+
+  const handleChangeWakeWordPhrase = (phrase: string) => {
+    const cleaned = phrase.trim().replace(/\s+/g, ' ').slice(0, 40);
+    setStore((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        wakeWordPhrase: cleaned || 'nova nota',
+      },
+    }));
+  };
+
   const handleChangeSpeechRate = useCallback((speechRate: number) => {
     const clamped = Math.round(Math.min(2, Math.max(0.5, speechRate)) * 100) / 100;
     setStore((prev) => ({
@@ -2345,6 +2459,8 @@ export default function App() {
             isRecording={dictatingNoteId === null && speech.isRecording}
             isPaused={dictatingNoteId === null && speech.isPaused}
             isSpeechSupported={speech.isSupported}
+            isWakeWordStandby={speech.isStandby}
+            wakeWordPhrase={store.settings.wakeWordPhrase}
             isEditingVoiceDraft={dictatingNoteId === null && isEditingVoiceDraft}
             hasPendingVoiceDraft={dictatingNoteId === null && hasPendingVoiceDraft}
             elapsedSec={elapsedSec}
@@ -2383,6 +2499,8 @@ export default function App() {
           onChangeLanguage={handleChangeLanguage}
           onToggleSoundFeedback={handleToggleSoundFeedback}
           onChangeSpeechRate={handleChangeSpeechRate}
+          onToggleWakeWord={handleToggleWakeWord}
+          onChangeWakeWordPhrase={handleChangeWakeWordPhrase}
           onChangeAppearance={handleChangeAppearance}
           onResetAppearance={handleResetAppearance}
           onImportNotes={handleImportNotes}

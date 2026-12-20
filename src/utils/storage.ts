@@ -79,10 +79,23 @@ function sanitizeSettings(raw: unknown): VozNotaSettings {
       ? Math.round(Math.min(2, Math.max(0.5, rawRate)) * 100) / 100
       : DEFAULT_SETTINGS.speechRate;
 
+  const wakeWordEnabled =
+    typeof candidate.wakeWordEnabled === 'boolean'
+      ? candidate.wakeWordEnabled
+      : DEFAULT_SETTINGS.wakeWordEnabled;
+
+  const rawPhrase =
+    typeof candidate.wakeWordPhrase === 'string'
+      ? candidate.wakeWordPhrase.trim().replace(/\s+/g, ' ').slice(0, 40)
+      : '';
+  const wakeWordPhrase = rawPhrase || DEFAULT_SETTINGS.wakeWordPhrase;
+
   return {
     language,
     soundFeedback,
     speechRate,
+    wakeWordEnabled,
+    wakeWordPhrase,
     appearance: sanitizeAppearance(candidate.appearance),
   };
 }

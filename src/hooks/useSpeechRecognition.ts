@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { SpeechLanguage } from '../types/note';
 import {
   extractVoiceEndCommand,
+  extractWakeWordTrigger,
   formatSpeechText,
   joinSpeechSegments,
   VoiceEndCommand,
@@ -70,18 +71,22 @@ function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
 
 export interface UseSpeechRecognitionOptions {
   language: SpeechLanguage;
+  wakeWordPhrase?: string;
   onNotice: (message: string) => void;
   onVoiceCommand?: (
     command: VoiceEndCommand,
     text: string,
     durationSec: number,
   ) => void;
+  onWakeWordTriggered?: () => void;
 }
 
 export interface UseSpeechRecognitionReturn {
   isSupported: boolean;
   isRecording: boolean;
   isPaused: boolean;
+  isStandby: boolean;
+  standbyBlocked: boolean;
   committedText: string;
   sessionFinalText: string;
   interimText: string;
@@ -92,6 +97,9 @@ export interface UseSpeechRecognitionReturn {
   resume: () => boolean;
   stop: () => { text: string; durationSec: number };
   cancel: () => void;
+  startStandby: (options?: { fromUserGesture?: boolean }) => boolean;
+  stopStandby: () => void;
+  clearStandbyBlock: () => void;
   resetBuffers: () => void;
   setDraftText: (text: string) => void;
   deleteLastWord: () => boolean;
@@ -104,14 +112,18 @@ const MAX_CONSECUTIVE_RAPID_ENDS = 4;
 
 export function useSpeechRecognition({
   language,
+  wakeWordPhrase = 'nova nota',
   onNotice,
   onVoiceCommand,
+  onWakeWordTriggered,
 }: UseSpeechRecognitionOptions): UseSpeechRecognitionReturn {
   const [isSupported] = useState<boolean>(
     () => getSpeechRecognitionCtor() !== null,
   );
   const [isRecording, setIsRecording] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
+  const [isStandby, setIsStandby] = useState(false);
+  const [standbyBlocked, setStandbyBlocked] = useState(false);
 
   // Os 3 buffers separados impedem duplicação de palavras em reinícios do Chrome/Ubuntu
   const [committedText, setCommittedText] = useState('');
@@ -122,6 +134,15 @@ export function useSpeechRecognition({
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const isRecordingRef = useRef(false);
   const isPausedRef = useRef(false);
+  const isStandbyRef = useRef(false);
+  const standbyBlockedRef = useRef(false);
+  const standbyFromGestureRef = useRef(false);
+  const wakeWordPhraseRef = useRef(wakeWordPhrase);
+  const standbyConsumedIndexRef = useRef(0);
+  const lastStandbyFinalRef = useRef('');
+  const wakeCutoffIndexRef = useRef(0);
+  const wakeResultIndexRef = useRef<number | null>(null);
+  const wakePrefixWordsRef = useRef('');
   const committedRef = useRef('');
   const sessionFinalRef = useRef('');
   const sessionFinalByIndexRef = useRef<Map<number, string>>(new Map());
@@ -139,6 +160,7 @@ export function useSpeechRecognition({
   const hasShownNoSpeechRef = useRef(false);
   const onNoticeRef = useRef(onNotice);
   const onVoiceCommandRef = useRef(onVoiceCommand);
+  const onWakeWordTriggeredRef = useRef(onWakeWordTriggered);
 
   useEffect(() => {
     onNoticeRef.current = onNotice;
@@ -147,6 +169,14 @@ export function useSpeechRecognition({
   useEffect(() => {
     onVoiceCommandRef.current = onVoiceCommand;
   }, [onVoiceCommand]);
+
+  useEffect(() => {
+    onWakeWordTriggeredRef.current = onWakeWordTriggered;
+  }, [onWakeWordTriggered]);
+
+  useEffect(() => {
+    wakeWordPhraseRef.current = wakeWordPhrase.trim() || 'nova nota';
+  }, [wakeWordPhrase]);
 
   useEffect(() => {
     languageRef.current = language;
@@ -265,8 +295,10 @@ export function useSpeechRecognition({
       clearRestartTimer();
       blockActiveResultsRef.current = false;
       isRecordingRef.current = false;
+      isStandbyRef.current = false;
       blockRestartRef.current = true;
       setIsRecording(false);
+      setIsStandby(false);
 
       const instance = recognitionRef.current;
       recognitionRef.current = null;
@@ -319,6 +351,12 @@ export function useSpeechRecognition({
     recognition.continuous = !isAndroid;
     recognition.interimResults = true;
 
+    standbyConsumedIndexRef.current = 0;
+    lastStandbyFinalRef.current = '';
+    wakeCutoffIndexRef.current = 0;
+    wakeResultIndexRef.current = null;
+    wakePrefixWordsRef.current = '';
+
     recognition.onresult = (event: SpeechRecognitionEventLike) => {
       if (blockActiveResultsRef.current) {
         return;
@@ -326,11 +364,83 @@ export function useSpeechRecognition({
       hasShownNoSpeechRef.current = false;
       rapidEndCountRef.current = 0;
 
+      // Modo de escuta aguardando a palavra-chave (ex.: "nova nota")
+      if (isStandbyRef.current) {
+        const phrase = wakeWordPhraseRef.current;
+        const startIdx = Math.max(
+          event.resultIndex,
+          standbyConsumedIndexRef.current,
+        );
+        let triggered = false;
+
+        for (let i = startIdx; i < event.results.length; i += 1) {
+          const result = event.results[i];
+          if (!result || result.length === 0) {
+            continue;
+          }
+          const transcript = result[0]?.transcript ?? '';
+          if (!transcript) {
+            continue;
+          }
+
+          const directMatch = extractWakeWordTrigger(transcript, phrase);
+          const combinedCandidate = lastStandbyFinalRef.current
+            ? joinSpeechSegments(lastStandbyFinalRef.current, transcript)
+            : '';
+          const crossMatch =
+            !directMatch.matched && combinedCandidate
+              ? extractWakeWordTrigger(combinedCandidate, phrase)
+              : { matched: false, afterText: '' };
+
+          if (directMatch.matched || crossMatch.matched) {
+            const usedPrefix = directMatch.matched
+              ? ''
+              : lastStandbyFinalRef.current;
+
+            committedRef.current = '';
+            sessionFinalRef.current = '';
+            sessionFinalByIndexRef.current.clear();
+            interimRef.current = '';
+
+            wakeCutoffIndexRef.current = i;
+            wakeResultIndexRef.current = i;
+            wakePrefixWordsRef.current = usedPrefix;
+            lastStandbyFinalRef.current = '';
+            standbyConsumedIndexRef.current = i;
+
+            const now = Date.now();
+            startedAtRef.current = now;
+            accumulatedMsRef.current = 0;
+            activeSegmentStartRef.current = now;
+            isStandbyRef.current = false;
+            isPausedRef.current = false;
+            isRecordingRef.current = true;
+            setIsStandby(false);
+            setIsPaused(false);
+            setStartedAt(now);
+            setIsRecording(true);
+            onWakeWordTriggeredRef.current?.();
+            triggered = true;
+            break;
+          }
+
+          if (result.isFinal) {
+            lastStandbyFinalRef.current = transcript.trim();
+            standbyConsumedIndexRef.current = i + 1;
+          }
+        }
+
+        if (!triggered) {
+          return;
+        }
+      }
+
       let nextInterim = '';
       let finalUpdated = false;
 
-      // Percorre estritamente a partir de event.resultIndex para evitar duplicatas
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+      // Percorre estritamente a partir de event.resultIndex (e do ponto de ativação por voz) para evitar duplicatas
+      const scanStart = Math.max(event.resultIndex, wakeCutoffIndexRef.current);
+      for (let i = scanStart; i < event.results.length; i += 1) {
         const result = event.results[i];
         if (!result || result.length === 0) {
           continue;
@@ -339,11 +449,33 @@ export function useSpeechRecognition({
         if (!transcript) {
           continue;
         }
+
+        let effectiveTranscript = transcript;
+        if (wakeResultIndexRef.current === i) {
+          const combined = wakePrefixWordsRef.current
+            ? joinSpeechSegments(wakePrefixWordsRef.current, transcript)
+            : transcript;
+          const wakeExtraction = extractWakeWordTrigger(
+            combined,
+            wakeWordPhraseRef.current,
+          );
+          effectiveTranscript = wakeExtraction.matched
+            ? wakeExtraction.afterText
+            : '';
+          if (result.isFinal) {
+            wakeCutoffIndexRef.current = i + 1;
+            wakeResultIndexRef.current = null;
+            wakePrefixWordsRef.current = '';
+          }
+        }
+
         if (result.isFinal) {
-          sessionFinalByIndexRef.current.set(i, transcript.trim());
-          finalUpdated = true;
-        } else {
-          nextInterim = joinSpeechSegments(nextInterim, transcript);
+          if (effectiveTranscript.trim()) {
+            sessionFinalByIndexRef.current.set(i, effectiveTranscript.trim());
+            finalUpdated = true;
+          }
+        } else if (effectiveTranscript.trim()) {
+          nextInterim = joinSpeechSegments(nextInterim, effectiveTranscript);
         }
       }
 
@@ -391,6 +523,47 @@ export function useSpeechRecognition({
 
     recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
       const code = event.error;
+
+      if (isStandbyRef.current) {
+        if (code === 'no-speech') {
+          return;
+        }
+        clearRestartTimer();
+        blockRestartRef.current = true;
+        isStandbyRef.current = false;
+        setIsStandby(false);
+
+        if (code === 'aborted') {
+          return;
+        }
+
+        if (
+          code === 'not-allowed' ||
+          code === 'service-not-allowed' ||
+          code === 'audio-capture' ||
+          code === 'network'
+        ) {
+          standbyBlockedRef.current = true;
+          setStandbyBlocked(true);
+        }
+
+        if (standbyFromGestureRef.current) {
+          if (code === 'not-allowed' || code === 'service-not-allowed') {
+            onNoticeRef.current(
+              'Permissão do microfone negada. Libere no ícone de permissões do navegador para usar a palavra-chave.',
+            );
+          } else if (code === 'audio-capture') {
+            onNoticeRef.current(
+              'Nenhum microfone disponível ou em uso por outro app.',
+            );
+          } else if (code === 'network') {
+            onNoticeRef.current(
+              'Erro de rede na escuta por voz. Verifique sua conexão.',
+            );
+          }
+        }
+        return;
+      }
 
       if (code === 'no-speech') {
         if (!hasShownNoSpeechRef.current && isRecordingRef.current) {
@@ -453,24 +626,33 @@ export function useSpeechRecognition({
     };
 
     recognition.onend = () => {
-      // Consolida o trecho final da sessão atual dentro de committedText
-      if (sessionFinalRef.current.trim()) {
-        committedRef.current = formatSpeechText(
-          joinSpeechSegments(committedRef.current, sessionFinalRef.current),
-          languageRef.current,
-        );
-        sessionFinalRef.current = '';
+      const wasStandby = isStandbyRef.current;
+      standbyConsumedIndexRef.current = 0;
+      lastStandbyFinalRef.current = '';
+      wakeCutoffIndexRef.current = 0;
+      wakeResultIndexRef.current = null;
+      wakePrefixWordsRef.current = '';
+
+      if (!wasStandby) {
+        // Consolida o trecho final da sessão atual dentro de committedText
+        if (sessionFinalRef.current.trim()) {
+          committedRef.current = formatSpeechText(
+            joinSpeechSegments(committedRef.current, sessionFinalRef.current),
+            languageRef.current,
+          );
+          sessionFinalRef.current = '';
+        }
+        sessionFinalByIndexRef.current.clear();
+        interimRef.current = '';
+        syncBuffersToState();
       }
-      sessionFinalByIndexRef.current.clear();
-      interimRef.current = '';
-      syncBuffersToState();
 
       if (recognitionRef.current === recognition) {
         recognitionRef.current = null;
       }
       detachRecognition(recognition);
 
-      if (!isRecordingRef.current || blockRestartRef.current) {
+      if ((!isRecordingRef.current && !isStandbyRef.current) || blockRestartRef.current) {
         return;
       }
 
@@ -479,12 +661,19 @@ export function useSpeechRecognition({
       if (elapsed < RAPID_END_THRESHOLD_MS) {
         rapidEndCountRef.current += 1;
         if (rapidEndCountRef.current >= MAX_CONSECUTIVE_RAPID_ENDS) {
-          isRecordingRef.current = false;
           blockRestartRef.current = true;
-          setIsRecording(false);
-          onNoticeRef.current(
-            'A escuta foi pausada automaticamente após falhas repetidas. Toque no microfone para tentar de novo.',
-          );
+          if (isStandbyRef.current) {
+            isStandbyRef.current = false;
+            standbyBlockedRef.current = true;
+            setIsStandby(false);
+            setStandbyBlocked(true);
+          } else {
+            isRecordingRef.current = false;
+            setIsRecording(false);
+            onNoticeRef.current(
+              'A escuta foi pausada automaticamente após falhas repetidas. Toque no microfone para tentar de novo.',
+            );
+          }
           return;
         }
       } else {
@@ -494,7 +683,7 @@ export function useSpeechRecognition({
       const restartDelay = isAndroid ? ANDROID_RESTART_DELAY_MS : RESTART_DELAY_MS;
       restartTimerRef.current = window.setTimeout(() => {
         restartTimerRef.current = null;
-        if (!isRecordingRef.current || blockRestartRef.current) {
+        if ((!isRecordingRef.current && !isStandbyRef.current) || blockRestartRef.current) {
           return;
         }
         startCycleRef.current();
@@ -510,11 +699,18 @@ export function useSpeechRecognition({
       recognitionRef.current = null;
       detachRecognition(recognition);
       blockRestartRef.current = true;
-      isRecordingRef.current = false;
-      setIsRecording(false);
-      onNoticeRef.current(
-        'Não foi possível iniciar o microfone agora. Tente novamente.',
-      );
+      if (isStandbyRef.current) {
+        isStandbyRef.current = false;
+        standbyBlockedRef.current = true;
+        setIsStandby(false);
+        setStandbyBlocked(true);
+      } else {
+        isRecordingRef.current = false;
+        setIsRecording(false);
+        onNoticeRef.current(
+          'Não foi possível iniciar o microfone agora. Tente novamente.',
+        );
+      }
       return false;
     }
   }, [clearRestartTimer, detachRecognition, resetBuffers, stopInternal, syncBuffersToState]);
@@ -542,6 +738,13 @@ export function useSpeechRecognition({
       return false;
     }
 
+    if (isStandbyRef.current) {
+      isStandbyRef.current = false;
+      setIsStandby(false);
+    }
+    standbyBlockedRef.current = false;
+    setStandbyBlocked(false);
+
     resetBuffers();
     blockRestartRef.current = false;
     hasShownNoSpeechRef.current = false;
@@ -567,6 +770,59 @@ export function useSpeechRecognition({
     }
     return ok;
   }, [isSupported, resetBuffers, startCycle]);
+
+  const startStandby = useCallback(
+    (options?: { fromUserGesture?: boolean }): boolean => {
+      if (!isSupported) {
+        return false;
+      }
+      if (isRecordingRef.current || isPausedRef.current) {
+        return false;
+      }
+      if (isStandbyRef.current) {
+        return true;
+      }
+      const fromGesture = Boolean(options?.fromUserGesture);
+      if (!fromGesture && standbyBlockedRef.current) {
+        return false;
+      }
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        return false;
+      }
+
+      if (fromGesture) {
+        standbyBlockedRef.current = false;
+        setStandbyBlocked(false);
+      }
+
+      standbyFromGestureRef.current = fromGesture;
+      blockRestartRef.current = false;
+      hasShownNoSpeechRef.current = false;
+      rapidEndCountRef.current = 0;
+      isStandbyRef.current = true;
+      setIsStandby(true);
+
+      const ok = startCycle();
+      if (!ok) {
+        isStandbyRef.current = false;
+        setIsStandby(false);
+      }
+      return ok;
+    },
+    [isSupported, startCycle],
+  );
+
+  const stopStandby = useCallback(() => {
+    if (!isStandbyRef.current) {
+      return;
+    }
+    stopInternal(true);
+  }, [stopInternal]);
+
+  const clearStandbyBlock = useCallback(() => {
+    standbyBlockedRef.current = false;
+    setStandbyBlocked(false);
+  }, []);
 
   const pause = useCallback(() => {
     if (!isRecordingRef.current || isPausedRef.current) {
@@ -695,6 +951,8 @@ export function useSpeechRecognition({
     isSupported,
     isRecording,
     isPaused,
+    isStandby,
+    standbyBlocked,
     committedText,
     sessionFinalText,
     interimText: formattedInterimText,
@@ -705,6 +963,9 @@ export function useSpeechRecognition({
     resume,
     stop,
     cancel,
+    startStandby,
+    stopStandby,
+    clearStandbyBlock,
     resetBuffers,
     setDraftText,
     deleteLastWord,

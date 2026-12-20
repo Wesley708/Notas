@@ -52,12 +52,23 @@ function sanitizeImportedSettings(raw: unknown): VozNotaSettings | undefined {
     typeof obj.speechRate === 'number' && Number.isFinite(obj.speechRate)
       ? Math.min(2, Math.max(0.5, obj.speechRate))
       : DEFAULT_SETTINGS.speechRate;
+  const wakeWordEnabled =
+    typeof obj.wakeWordEnabled === 'boolean'
+      ? obj.wakeWordEnabled
+      : DEFAULT_SETTINGS.wakeWordEnabled;
+  const rawWakePhrase =
+    typeof obj.wakeWordPhrase === 'string'
+      ? obj.wakeWordPhrase.trim().replace(/\s+/g, ' ').slice(0, 40)
+      : '';
+  const wakeWordPhrase = rawWakePhrase || DEFAULT_SETTINGS.wakeWordPhrase;
   const appearance = sanitizeAppearance(obj.appearance);
 
   return {
     language,
     soundFeedback,
     speechRate,
+    wakeWordEnabled,
+    wakeWordPhrase,
     appearance,
   };
 }
@@ -100,6 +111,9 @@ export function buildMarkdownBackup(
     lines.push(`- Idioma: ${languageLabel[settings.language] ?? settings.language}`);
     lines.push(`- Sons de feedback: ${settings.soundFeedback ? 'Ativado' : 'Desativado'}`);
     lines.push(`- Velocidade da leitura: ${settings.speechRate}×`);
+    lines.push(
+      `- Palavra-chave de voz: ${settings.wakeWordEnabled ? `Ativada ("${settings.wakeWordPhrase}")` : 'Desativada'}`,
+    );
     lines.push(`- Guia inicial: ${settings.appearance.principalTabName}`);
     lines.push(`- Tema: ${settings.appearance.themeId}`);
     lines.push(`- Cor destaque: ${settings.appearance.accentColor}`);
