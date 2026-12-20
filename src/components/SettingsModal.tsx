@@ -175,6 +175,24 @@ const VOICE_COMMANDS: Record<
   ],
 };
 
+const VOICE_END_COMMANDS: Record<
+  SpeechLanguage,
+  { spoken: string; action: string }[]
+> = {
+  'pt-BR': [
+    { spoken: 'salvar nota', action: 'Salva e para' },
+    { spoken: 'próxima nota', action: 'Salva e continua' },
+  ],
+  'en-US': [
+    { spoken: 'save note', action: 'Saves & stops' },
+    { spoken: 'next note', action: 'Saves & continues' },
+  ],
+  'es-ES': [
+    { spoken: 'guardar nota', action: 'Guarda y para' },
+    { spoken: 'siguiente nota', action: 'Guarda y sigue' },
+  ],
+};
+
 interface RangeFieldProps {
   id: string;
   label: string;
@@ -1438,6 +1456,30 @@ export function SettingsModal({
                         </span>
                         <span className="font-semibold text-[var(--vn-accent)] tabular-nums">
                           {cmd.result}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="border-t border-[var(--vn-border-subtle)] pt-5">
+                  <h3 className="text-[13px] font-semibold text-[var(--vn-text)]">
+                    Comandos para finalizar sem tocar
+                  </h3>
+                  <p className="mt-1 text-[13px] text-[var(--vn-muted)]">
+                    Diga no fim da frase para salvar automaticamente (o comando é removido do texto):
+                  </p>
+                  <div className="mt-3 divide-y divide-[var(--vn-border-subtle)]">
+                    {VOICE_END_COMMANDS[settings.language].map((cmd) => (
+                      <div
+                        key={cmd.spoken}
+                        className="flex items-center justify-between py-2 text-[13px]"
+                      >
+                        <span className="text-[var(--vn-text)]">
+                          “{cmd.spoken}”
+                        </span>
+                        <span className="font-medium text-[var(--vn-accent)]">
+                          {cmd.action}
                         </span>
                       </div>
                     ))}

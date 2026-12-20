@@ -16,6 +16,7 @@ import {
 } from '../utils/storage';
 import {
   CheckIcon,
+  ChevronDownIcon,
   CloseIcon,
   CopyIcon,
   GripIcon,
@@ -29,6 +30,8 @@ import {
   VolumeIcon,
 } from './Icons';
 
+const MAX_COLLAPSED_LINES = 10;
+
 interface NoteCardProps {
   note: Note;
   searchQuery: string;
@@ -40,6 +43,9 @@ interface NoteCardProps {
   isSpeaking?: boolean;
   isDictating?: boolean;
   dictationInterimText?: string;
+  isSelectionMode?: boolean;
+  isSelected?: boolean;
+  onToggleSelect?: (id: string) => void;
   onSaveEdit: (id: string, text: string, images?: NoteImage[]) => void;
   onTogglePin: (id: string) => void;
   onDelete: (id: string) => void;
@@ -120,6 +126,9 @@ export function NoteCard({
   isSpeaking = false,
   isDictating = false,
   dictationInterimText = '',
+  isSelectionMode = false,
+  isSelected = false,
+  onToggleSelect,
   onSaveEdit,
   onTogglePin,
   onDelete,
@@ -138,9 +147,16 @@ export function NoteCard({
   const [copied, setCopied] = useState(false);
   const [draftText, setDraftText] = useState(note.text);
   const [isFocused, setIsFocused] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [isLongNote, setIsLongNote] = useState(
+    () => note.text.split('\n').length > MAX_COLLAPSED_LINES,
+  );
   const copiedTimerRef = useRef<number | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const pendingTextRef = useRef<string | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const ignoreNextClickRef = useRef(false);
   const cardRef = useRef<HTMLElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -159,15 +175,44 @@ export function NoteCard({
     }
   }, [isFocused, note.text]);
 
-  // Ajusta automaticamente a altura do textarea para todo o conteúdo ficar visível
+  const lineHeightPx = appearance.fontSize * appearance.lineHeight;
+  const collapsedMaxHeightPx = Math.ceil(
+    lineHeightPx * MAX_COLLAPSED_LINES + 4,
+  );
+  const showSearchHighlight = searchQuery.trim().length > 0 && !isFocused;
+  const shouldCollapse =
+    isLongNote && !isExpanded && !isFocused && !isDictating && !showSearchHighlight;
+
+  // Ajusta automaticamente a altura do textarea e detecta notas com mais de 10 linhas
   const autoResizeTextarea = useCallback(() => {
     const el = textareaRef.current;
     if (!el) {
+      const hardLineCount = draftText.split('\n').length;
+      setIsLongNote(hardLineCount > MAX_COLLAPSED_LINES);
       return;
     }
     el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
-  }, []);
+    const fullHeight = el.scrollHeight;
+    const hardLineCount = draftText.split('\n').length;
+    const overflows =
+      hardLineCount > MAX_COLLAPSED_LINES ||
+      fullHeight > collapsedMaxHeightPx + Math.max(6, lineHeightPx * 0.35);
+
+    setIsLongNote(overflows);
+
+    if (overflows && !isExpanded && !isFocused && !isDictating) {
+      el.style.height = `${collapsedMaxHeightPx}px`;
+    } else {
+      el.style.height = `${fullHeight}px`;
+    }
+  }, [
+    collapsedMaxHeightPx,
+    draftText,
+    isDictating,
+    isExpanded,
+    isFocused,
+    lineHeightPx,
+  ]);
 
   useEffect(() => {
     autoResizeTextarea();
@@ -179,6 +224,7 @@ export function NoteCard({
     appearance.lineHeight,
     autoResizeTextarea,
     draftText,
+    isExpanded,
     isFocused,
     searchQuery,
   ]);
@@ -227,12 +273,81 @@ export function NoteCard({
       if (copiedTimerRef.current !== null) {
         window.clearTimeout(copiedTimerRef.current);
       }
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+      }
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
         flushPendingSave();
       }
     };
   }, [flushPendingSave]);
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressOriginRef.current = null;
+  };
+
+  const handleCardTouchStart = (event: React.TouchEvent<HTMLElement>) => {
+    if (!onToggleSelect || isSelectionMode || isFocused || isDictating) {
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, a, img')) {
+      return;
+    }
+    const touch = event.touches[0];
+    if (!touch) {
+      return;
+    }
+    clearLongPress();
+    longPressOriginRef.current = { x: touch.clientX, y: touch.clientY };
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      longPressOriginRef.current = null;
+      ignoreNextClickRef.current = true;
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(14);
+      }
+      onToggleSelect(note.id);
+    }, 420);
+  };
+
+  const handleCardTouchMove = (event: React.TouchEvent<HTMLElement>) => {
+    const origin = longPressOriginRef.current;
+    if (!origin) {
+      return;
+    }
+    const touch = event.touches[0];
+    if (!touch) {
+      clearLongPress();
+      return;
+    }
+    if (
+      Math.abs(touch.clientX - origin.x) > 10 ||
+      Math.abs(touch.clientY - origin.y) > 10
+    ) {
+      clearLongPress();
+    }
+  };
+
+  const handleCardClick = (event: React.MouseEvent<HTMLElement>) => {
+    if (ignoreNextClickRef.current) {
+      ignoreNextClickRef.current = false;
+      return;
+    }
+    if (!isSelectionMode || !onToggleSelect) {
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, a')) {
+      return;
+    }
+    onToggleSelect(note.id);
+  };
 
   const handleTextChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
     const nextValue = event.target.value;
@@ -385,8 +500,6 @@ export function NoteCard({
     }
   };
 
-  const showSearchHighlight = searchQuery.trim().length > 0 && !isFocused;
-
   const isInternalNoteDrag = (event: React.DragEvent<HTMLElement>) =>
     Array.from(event.dataTransfer?.types ?? []).includes(
       'application/x-voznota-note',
@@ -499,9 +612,16 @@ export function NoteCard({
   return (
     <article
       ref={cardRef}
+      onClick={handleCardClick}
+      onTouchStart={handleCardTouchStart}
+      onTouchMove={handleCardTouchMove}
+      onTouchEnd={clearLongPress}
+      onTouchCancel={clearLongPress}
       onDragOver={handleCardDragOver}
       onDragLeave={handleCardDragLeave}
       onDrop={handleCardDrop}
+      aria-busy={isDictating || undefined}
+      data-selected={isSelected ? 'true' : undefined}
       style={{
         width: `${appearance.cardWidthPercent}%`,
         minHeight:
@@ -514,15 +634,17 @@ export function NoteCard({
         borderWidth: `${appearance.cardBorderWidth}px`,
         borderStyle: isDragged ? 'dashed' : 'solid',
         borderColor:
-          isFocused || isDragged || isDictating
+          isSelected || isFocused || isDragged || isDictating
             ? 'var(--vn-accent)'
             : 'var(--vn-border)',
-        backgroundColor: 'var(--vn-card)',
+        backgroundColor: isSelected
+          ? 'color-mix(in srgb, var(--vn-accent) 9%, var(--vn-card))'
+          : 'var(--vn-card)',
         boxShadow: getCardShadowCss(appearance.cardShadow),
       }}
       className={`group/card relative mx-auto flex flex-col justify-between px-4 transition-colors duration-150 ${
         isDragged ? 'opacity-50' : ''
-      }`}
+      } ${isSelectionMode ? 'cursor-pointer select-none' : ''}`}
     >
       {dropPosition === 'before' && (
         <div
@@ -556,17 +678,52 @@ export function NoteCard({
         tabIndex={-1}
       />
 
-      {/* Cabeçalho compacto da nota: alça + metadados à esquerda, ações agrupadas à direita */}
+      {/* Cabeçalho compacto da nota: seleção + alça + metadados à esquerda, ações agrupadas à direita */}
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
+          {onToggleSelect && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleSelect(note.id);
+              }}
+              aria-pressed={isSelected}
+              aria-label={
+                isSelected ? 'Desmarcar nota' : 'Selecionar nota'
+              }
+              title={isSelected ? 'Desmarcar nota' : 'Selecionar nota'}
+              style={
+                isSelected
+                  ? {
+                      backgroundColor: 'var(--vn-accent)',
+                      borderColor: 'var(--vn-accent)',
+                      color: 'var(--vn-accent-ink)',
+                    }
+                  : undefined
+              }
+              className={`flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md border transition-[opacity,background-color,border-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                isSelected
+                  ? 'opacity-100'
+                  : isSelectionMode
+                    ? 'border-[var(--vn-muted)] bg-transparent opacity-80 hover:border-[var(--vn-accent)] hover:opacity-100'
+                    : 'border-[var(--vn-border)] bg-transparent opacity-45 hover:border-[var(--vn-accent)] hover:opacity-100 sm:opacity-0 sm:focus-visible:opacity-100 sm:group-hover/card:opacity-80'
+              }`}
+            >
+              {isSelected && <CheckIcon className="h-3.5 w-3.5 stroke-[2.5]" />}
+            </button>
+          )}
+
           <button
             type="button"
-            draggable
+            draggable={!isSelectionMode}
             onDragStart={handleHandleDragStart}
             onDragEnd={handleHandleDragEnd}
             aria-label="Arrastar nota para reordenar ou mover para guia"
             title="Arrastar para reordenar, mover para guia ou copiar texto"
-            className="-ml-1.5 flex h-7 w-5 shrink-0 cursor-grab items-center justify-center rounded-md text-[var(--vn-muted)] opacity-60 transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] hover:opacity-100 active:cursor-grabbing"
+            className={`-ml-1 flex h-7 w-5 shrink-0 cursor-grab items-center justify-center rounded-md text-[var(--vn-muted)] opacity-60 transition-colors duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] hover:opacity-100 active:cursor-grabbing ${
+              isSelectionMode ? 'hidden' : ''
+            }`}
           >
             <GripIcon className="h-3.5 w-3.5" />
           </button>
@@ -788,7 +945,7 @@ export function NoteCard({
       </div>
 
       {/* Corpo da nota alinhado à largura total do card */}
-      <div className="min-w-0">
+      <div className={`min-w-0 ${isSelectionMode ? 'pointer-events-none' : ''}`}>
         {hasNoteImages && (
           <div
             className={
@@ -879,7 +1036,7 @@ export function NoteCard({
             {renderHighlightedPiece(draftText, searchQuery, `hl-${note.id}`)}
           </div>
         ) : (
-          <div>
+          <div className="relative">
             <label htmlFor={`note-input-${note.id}`} className="sr-only">
               Texto da nota (editável automaticamente)
             </label>
@@ -899,7 +1056,38 @@ export function NoteCard({
               }
               className="w-full resize-none overflow-hidden rounded-md bg-transparent px-0 py-0.5 placeholder:text-[var(--vn-muted)] placeholder:opacity-65 focus:outline-none"
             />
+            {shouldCollapse && (
+              <div
+                aria-hidden="true"
+                style={{
+                  background: isSelected
+                    ? 'linear-gradient(to bottom, transparent, color-mix(in srgb, var(--vn-accent) 9%, var(--vn-card)))'
+                    : 'linear-gradient(to bottom, transparent, var(--vn-card))',
+                }}
+                className="pointer-events-none absolute right-0 bottom-0 left-0 h-12"
+              />
+            )}
           </div>
+        )}
+
+        {isLongNote && !isDictating && !showSearchHighlight && !isFocused && (
+          <button
+            type="button"
+            aria-expanded={isExpanded}
+            onClick={(event) => {
+              event.stopPropagation();
+              setIsExpanded((prev) => !prev);
+            }}
+            style={{ color: 'var(--vn-accent)' }}
+            className="pointer-events-auto mt-1.5 inline-flex cursor-pointer items-center gap-1 text-[13px] font-medium transition-opacity duration-150 hover:opacity-80"
+          >
+            <span>{isExpanded ? 'Mostrar menos' : 'Ver mais'}</span>
+            <ChevronDownIcon
+              className={`h-4 w-4 transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                isExpanded ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
         )}
 
         {tags.length > 0 && (

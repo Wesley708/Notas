@@ -8,6 +8,7 @@ import { ActiveTabId, ChromeTabBar } from './components/ChromeTabBar';
 import { ImageLightbox } from './components/ImageLightbox';
 import { NoteCard } from './components/NoteCard';
 import { QuickCaptureDock } from './components/QuickCaptureDock';
+import { SelectionActionBar } from './components/SelectionActionBar';
 import { SettingsModal } from './components/SettingsModal';
 import { UndoDeleteToast } from './components/UndoDeleteToast';
 import { useAudioVisualizer } from './hooks/useAudioVisualizer';
@@ -30,6 +31,7 @@ import {
   readClipboardContent,
 } from './utils/images';
 import { playFeedbackSound } from './utils/sounds';
+import { VoiceEndCommand } from './utils/speechFormat';
 import {
   createNoteId,
   extractTags,
@@ -85,6 +87,11 @@ export default function App() {
   const pendingDeleteIdRef = useRef<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
+  const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([]);
+  const voiceCommandRestartTimerRef = useRef<number | null>(null);
+  const voiceCommandHandlerRef = useRef<
+    (command: VoiceEndCommand, text: string, durationSec: number) => void
+  >(() => undefined);
 
   const showNotice = useCallback((message: string) => {
     setNotice(message);
@@ -107,18 +114,29 @@ export default function App() {
     }
   }, [showNotice, store]);
 
-  // Limpa timer pendente de toast ao desmontar
+  // Limpa timer pendente de toast e reinício de voz ao desmontar
   useEffect(() => {
     return () => {
       if (noticeTimerRef.current !== null) {
         window.clearTimeout(noticeTimerRef.current);
       }
+      if (voiceCommandRestartTimerRef.current !== null) {
+        window.clearTimeout(voiceCommandRestartTimerRef.current);
+      }
     };
   }, []);
+
+  const handleVoiceCommandProxy = useCallback(
+    (command: VoiceEndCommand, text: string, durationSec: number) => {
+      voiceCommandHandlerRef.current(command, text, durationSec);
+    },
+    [],
+  );
 
   const speech = useSpeechRecognition({
     language: store.settings.language,
     onNotice: showNotice,
+    onVoiceCommand: handleVoiceCommandProxy,
   });
 
   const speechSynth = useSpeechSynthesis({
@@ -216,6 +234,11 @@ export default function App() {
       setActiveTabId('principal');
     }
   }, [activeTabId, folders]);
+
+  // Limpa seleção ao trocar de guia
+  useEffect(() => {
+    setSelectedNoteIds([]);
+  }, [activeTabId]);
 
   const tabCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -322,6 +345,146 @@ export default function App() {
   }, [activeTabId, visibleNotes.length]);
 
   const storageSizeLabel = useMemo(() => getStorageSizeLabel(store), [store]);
+
+  const selectedNoteIdSet = useMemo(
+    () => new Set(selectedNoteIds),
+    [selectedNoteIds],
+  );
+  const isSelectionMode = selectedNoteIds.length > 0;
+
+  const selectedVisibleNotes = useMemo(
+    () => visibleNotes.filter((note) => selectedNoteIdSet.has(note.id)),
+    [selectedNoteIdSet, visibleNotes],
+  );
+
+  const handleToggleSelectNote = useCallback((id: string) => {
+    setSelectedNoteIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  }, []);
+
+  const handleSelectAllVisible = useCallback(() => {
+    setSelectedNoteIds(visibleNotes.map((note) => note.id));
+  }, [visibleNotes]);
+
+  const handleClearSelection = useCallback(() => {
+    setSelectedNoteIds([]);
+  }, []);
+
+  const copyCombinedText = useCallback(async (text: string): Promise<boolean> => {
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === 'function'
+    ) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Fallback abaixo
+      }
+    }
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', 'true');
+      textarea.className = 'fixed -top-[9999px] left-0 opacity-0 pointer-events-none';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      return ok;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const handleCopySelectedNotes = useCallback(async () => {
+    const pieces = selectedVisibleNotes
+      .map((note) => note.text.trim())
+      .filter(Boolean);
+    if (pieces.length === 0) {
+      showNotice('As notas selecionadas contêm apenas fotos.');
+      return;
+    }
+    const hasMultiLineItem = pieces.some((piece) => piece.includes('\n'));
+    const combined =
+      pieces.length === 1
+        ? pieces[0]
+        : pieces
+            .map((piece, idx) => {
+              const prefix = `${idx + 1}. `;
+              const lines = piece.split('\n');
+              if (lines.length === 1) {
+                return `${prefix}${piece}`;
+              }
+              const indent = ' '.repeat(prefix.length);
+              return `${prefix}${lines[0]}\n${lines
+                .slice(1)
+                .map((line) => (line ? `${indent}${line}` : ''))
+                .join('\n')}`;
+            })
+            .join(hasMultiLineItem ? '\n\n' : '\n');
+    const ok = await copyCombinedText(combined);
+    if (!ok) {
+      showNotice('Não foi possível copiar as notas automaticamente.');
+      return;
+    }
+    setSelectedNoteIds([]);
+    showNotice(
+      pieces.length === 1
+        ? 'Nota copiada!'
+        : `${pieces.length} notas copiadas como lista!`,
+    );
+  }, [copyCombinedText, selectedVisibleNotes, showNotice]);
+
+  const handleMergeSelectedNotes = useCallback(() => {
+    if (selectedVisibleNotes.length < 2) {
+      return;
+    }
+    const [target, ...rest] = selectedVisibleNotes;
+    const removeIds = new Set(rest.map((note) => note.id));
+    const mergedText = selectedVisibleNotes
+      .map((note) => note.text.trim())
+      .filter(Boolean)
+      .join('\n\n');
+    const mergedImages = selectedVisibleNotes.flatMap(
+      (note) => note.images ?? [],
+    );
+    const anyPinned = selectedVisibleNotes.some((note) => note.pinned);
+    const totalDuration = selectedVisibleNotes.reduce(
+      (sum, note) => sum + (note.durationSec ?? 0),
+      0,
+    );
+
+    setStore((prev) => ({
+      ...prev,
+      notes: prev.notes
+        .filter((note) => !removeIds.has(note.id))
+        .map((note) => {
+          if (note.id !== target.id) {
+            return note;
+          }
+          const updated: Note = {
+            ...note,
+            text: mergedText,
+            pinned: anyPinned,
+            durationSec: totalDuration > 0 ? totalDuration : null,
+            updatedAt: Date.now(),
+          };
+          if (mergedImages.length > 0) {
+            updated.images = mergedImages;
+          } else {
+            delete updated.images;
+          }
+          return updated;
+        }),
+    }));
+    const count = selectedVisibleNotes.length;
+    setSelectedNoteIds([]);
+    playFeedbackSound('save', store.settings.soundFeedback);
+    showNotice(`${count} notas juntadas em uma.`);
+  }, [selectedVisibleNotes, showNotice, store.settings.soundFeedback]);
 
   const commitDeleteNote = useCallback((id: string) => {
     setStore((prev) => ({
@@ -456,6 +619,9 @@ export default function App() {
 
   const queueRemoveNote = useCallback(
     (id: string, reason: 'delete' | 'cut') => {
+      setSelectedNoteIds((prev) =>
+        prev.includes(id) ? prev.filter((item) => item !== id) : prev,
+      );
       if (dictatingNoteId === id) {
         speech.cancel();
         setDictatingNoteId(null);
@@ -685,6 +851,7 @@ export default function App() {
     }
     pendingDeleteIdRef.current = null;
     setPendingDeleteId(null);
+    setSelectedNoteIds([]);
     setActiveTag(null);
     setStore((prev) => ({
       ...prev,
@@ -747,6 +914,89 @@ export default function App() {
   useEffect(() => {
     handleSaveVoiceNoteRef.current = handleSaveVoiceNote;
   }, [handleSaveVoiceNote]);
+
+  // Trata comandos de voz "salvar nota" / "próxima nota" falados ao final da frase
+  useEffect(() => {
+    voiceCommandHandlerRef.current = (
+      command: VoiceEndCommand,
+      text: string,
+      durationSec: number,
+    ) => {
+      if (dictatingNoteId) {
+        const targetId = dictatingNoteId;
+        const baseText = dictationBaseTextRef.current;
+        const merged = joinDictatedText(baseText, text);
+        setDictatingNoteId(null);
+        dictationBaseTextRef.current = '';
+        if (merged) {
+          setStore((prev) => ({
+            ...prev,
+            notes: prev.notes.map((note) =>
+              note.id === targetId
+                ? { ...note, text: merged, updatedAt: Date.now() }
+                : note,
+            ),
+          }));
+        }
+        playFeedbackSound('save', store.settings.soundFeedback);
+        showNotice('Ditado salvo por comando de voz.');
+        return;
+      }
+
+      const attachedImages = draftImages;
+      const trimmed = text.trim();
+      setIsEditingVoiceDraft(false);
+      setDraftText('');
+      setDraftImages([]);
+
+      if (trimmed || attachedImages.length > 0) {
+        const now = Date.now();
+        const newNote: Note = {
+          id: createNoteId(),
+          text: trimmed,
+          createdAt: now,
+          updatedAt: now,
+          pinned: false,
+          durationSec: trimmed ? durationSec || 1 : null,
+          ...(attachedImages.length > 0 ? { images: attachedImages } : {}),
+          ...(currentCreateFolderId ? { folderId: currentCreateFolderId } : {}),
+        };
+        setStore((prev) => ({
+          ...prev,
+          notes: [newNote, ...prev.notes],
+        }));
+        playFeedbackSound('save', store.settings.soundFeedback);
+      }
+
+      if (command === 'next') {
+        showNotice(
+          trimmed || attachedImages.length > 0
+            ? 'Nota salva! Pode ditar a próxima.'
+            : 'Pronto para a próxima nota.',
+        );
+        if (voiceCommandRestartTimerRef.current !== null) {
+          window.clearTimeout(voiceCommandRestartTimerRef.current);
+        }
+        voiceCommandRestartTimerRef.current = window.setTimeout(() => {
+          voiceCommandRestartTimerRef.current = null;
+          speech.start();
+        }, 280);
+      } else {
+        showNotice(
+          trimmed || attachedImages.length > 0
+            ? 'Nota salva por comando de voz.'
+            : 'Nenhuma fala antes do comando.',
+        );
+      }
+    };
+  }, [
+    currentCreateFolderId,
+    dictatingNoteId,
+    draftImages,
+    showNotice,
+    speech,
+    store.settings.soundFeedback,
+  ]);
 
   const handleDiscardVoiceNote = useCallback(() => {
     speech.cancel();
@@ -1511,6 +1761,11 @@ export default function App() {
           event.preventDefault();
           setDraftText('');
           setDraftImages([]);
+          return;
+        }
+        if (selectedNoteIds.length > 0) {
+          event.preventDefault();
+          setSelectedNoteIds([]);
         }
         return;
       }
@@ -1551,6 +1806,7 @@ export default function App() {
     isSettingsOpen,
     isVoiceSessionActive,
     lightboxImage,
+    selectedNoteIds.length,
     speech,
     startVoiceFromGesture,
     stopNoteDictation,
@@ -1815,6 +2071,9 @@ export default function App() {
                       dictationInterimText={
                         dictatingNoteId === note.id ? speech.interimText : ''
                       }
+                      isSelectionMode={isSelectionMode}
+                      isSelected={selectedNoteIdSet.has(note.id)}
+                      onToggleSelect={handleToggleSelectNote}
                       onSaveEdit={handleSaveEditNote}
                       onTogglePin={handleTogglePinNote}
                       onDelete={handleDeleteNote}
@@ -1836,11 +2095,22 @@ export default function App() {
             </div>
           </main>
 
+          {/* Barra flutuante para copiar ou juntar notas selecionadas */}
+          <SelectionActionBar
+            selectedCount={selectedVisibleNotes.length}
+            totalSelectableCount={visibleNotes.length}
+            canMerge={selectedVisibleNotes.length >= 2}
+            onSelectAll={handleSelectAllVisible}
+            onCopySelected={() => void handleCopySelectedNotes()}
+            onMergeSelected={handleMergeSelectedNotes}
+            onClearSelection={handleClearSelection}
+          />
+
           {/* Toast flutuante de exclusão/recorte reversível (5 segundos) */}
           <UndoDeleteToast
             visible={pendingDeleteId !== null}
             onUndo={handleUndoDelete}
-            bottomOffsetClass="bottom-4"
+            bottomOffsetClass={selectedVisibleNotes.length > 0 ? 'bottom-20' : 'bottom-4'}
             message={
               pendingDeleteReason === 'cut' ? 'Nota recortada' : 'Nota excluída'
             }
@@ -1852,7 +2122,9 @@ export default function App() {
               data-print-ignore="true"
               role="status"
               aria-live="polite"
-              className="pointer-events-none absolute right-4 bottom-4 left-4 z-30 flex justify-center sm:right-6 sm:left-6"
+              className={`pointer-events-none absolute right-4 left-4 z-30 flex justify-center sm:right-6 sm:left-6 ${
+                selectedVisibleNotes.length > 0 ? 'bottom-20' : 'bottom-4'
+              }`}
             >
               <div className="vn-animate-fade-up max-w-md rounded-xl border border-[var(--vn-border)] bg-[var(--vn-card)] px-4 py-2.5 text-center text-xs font-medium text-[var(--vn-text)] shadow-xl shadow-black/40">
                 {notice}

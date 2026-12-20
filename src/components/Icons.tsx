@@ -516,3 +516,23 @@ export function SendIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function MergeIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      {...props}
+    >
+      <path d="M8 6h10" />
+      <path d="M8 18h10" />
+      <path d="M18 12H6" />
+      <path d="m14 8 4 4-4 4" />
+    </svg>
+  );
+}

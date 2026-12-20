@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SpeechLanguage } from '../types/note';
-import { formatSpeechText, joinSpeechSegments } from '../utils/speechFormat';
+import {
+  extractVoiceEndCommand,
+  formatSpeechText,
+  joinSpeechSegments,
+  VoiceEndCommand,
+} from '../utils/speechFormat';
 
 // Tipagens locais para compatibilidade com Chrome/Brave/Edge sem depender de lib externa
 interface SpeechRecognitionAlternativeLike {
@@ -66,6 +71,11 @@ function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
 export interface UseSpeechRecognitionOptions {
   language: SpeechLanguage;
   onNotice: (message: string) => void;
+  onVoiceCommand?: (
+    command: VoiceEndCommand,
+    text: string,
+    durationSec: number,
+  ) => void;
 }
 
 export interface UseSpeechRecognitionReturn {
@@ -95,6 +105,7 @@ const MAX_CONSECUTIVE_RAPID_ENDS = 4;
 export function useSpeechRecognition({
   language,
   onNotice,
+  onVoiceCommand,
 }: UseSpeechRecognitionOptions): UseSpeechRecognitionReturn {
   const [isSupported] = useState<boolean>(
     () => getSpeechRecognitionCtor() !== null,
@@ -127,10 +138,15 @@ export function useSpeechRecognition({
   const rapidEndCountRef = useRef<number>(0);
   const hasShownNoSpeechRef = useRef(false);
   const onNoticeRef = useRef(onNotice);
+  const onVoiceCommandRef = useRef(onVoiceCommand);
 
   useEffect(() => {
     onNoticeRef.current = onNotice;
   }, [onNotice]);
+
+  useEffect(() => {
+    onVoiceCommandRef.current = onVoiceCommand;
+  }, [onVoiceCommand]);
 
   useEffect(() => {
     languageRef.current = language;
@@ -338,6 +354,35 @@ export function useSpeechRecognition({
           .filter(Boolean)
           .join(' ');
         sessionFinalRef.current = orderedFinal;
+
+        if (onVoiceCommandRef.current) {
+          const combinedRaw = joinSpeechSegments(
+            committedRef.current,
+            orderedFinal,
+          );
+          const { command, cleanedText } = extractVoiceEndCommand(
+            combinedRaw,
+            languageRef.current,
+          );
+          if (command) {
+            let totalMs = accumulatedMsRef.current;
+            if (activeSegmentStartRef.current !== null) {
+              totalMs += Date.now() - activeSegmentStartRef.current;
+            }
+            const formatted = formatSpeechText(
+              cleanedText,
+              languageRef.current,
+            );
+            const durationSec = formatted
+              ? Math.max(1, Math.round(totalMs / 1000))
+              : 0;
+            blockActiveResultsRef.current = true;
+            stopInternal(true);
+            resetBuffers();
+            onVoiceCommandRef.current(command, formatted, durationSec);
+            return;
+          }
+        }
       }
 
       interimRef.current = nextInterim;
@@ -472,7 +517,7 @@ export function useSpeechRecognition({
       );
       return false;
     }
-  }, [clearRestartTimer, detachRecognition, syncBuffersToState]);
+  }, [clearRestartTimer, detachRecognition, resetBuffers, stopInternal, syncBuffersToState]);
 
   useEffect(() => {
     startCycleRef.current = startCycle;

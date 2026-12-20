@@ -146,3 +146,69 @@ export function joinSpeechSegments(first: string, second: string): string {
   }
   return `${a} ${b}`;
 }
+
+export type VoiceEndCommand = 'save' | 'next';
+
+const VOICE_END_PATTERNS: Record<
+  SpeechLanguage,
+  { command: VoiceEndCommand; pattern: RegExp }[]
+> = {
+  'pt-BR': [
+    {
+      command: 'next',
+      pattern: /(?:^|\s+)(?:próxima|proxima|nova|outra)\s+nota[\s.,!?;:]*$/i,
+    },
+    {
+      command: 'save',
+      pattern:
+        /(?:^|\s+)(?:salvar|salva|enviar|envia|finalizar|finaliza|concluir|conclui|terminar|termina|fechar|fecha)\s+(?:a\s+|esta\s+|essa\s+)?nota[\s.,!?;:]*$/i,
+    },
+  ],
+  'en-US': [
+    {
+      command: 'next',
+      pattern: /(?:^|\s+)(?:next|new)\s+note[\s.,!?;:]*$/i,
+    },
+    {
+      command: 'save',
+      pattern:
+        /(?:^|\s+)(?:save|send|finish|end|done)\s+(?:the\s+|this\s+)?note[\s.,!?;:]*$/i,
+    },
+  ],
+  'es-ES': [
+    {
+      command: 'next',
+      pattern: /(?:^|\s+)(?:siguiente|nueva)\s+nota[\s.,!?;:]*$/i,
+    },
+    {
+      command: 'save',
+      pattern:
+        /(?:^|\s+)(?:guardar|guarda|enviar|envía|envia|finalizar|finaliza|terminar|termina)\s+(?:la\s+|esta\s+)?nota[\s.,!?;:]*$/i,
+    },
+  ],
+};
+
+export function extractVoiceEndCommand(
+  rawText: string,
+  language: SpeechLanguage,
+): { command: VoiceEndCommand | null; cleanedText: string } {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return { command: null, cleanedText: '' };
+  }
+
+  for (const rule of VOICE_END_PATTERNS[language]) {
+    if (rule.pattern.test(trimmed)) {
+      const cleanedText = trimmed
+        .replace(rule.pattern, '')
+        .replace(/[\s,;:]+$/, '')
+        .trim();
+      return {
+        command: rule.command,
+        cleanedText,
+      };
+    }
+  }
+
+  return { command: null, cleanedText: trimmed };
+}
