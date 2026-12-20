@@ -738,24 +738,58 @@ export default function App() {
     [],
   );
 
-  const handleDeleteTab = useCallback(
-    (id: string) => {
-      setStore((prev) => ({
-        ...prev,
-        folders: (prev.folders ?? []).filter((folder) => folder.id !== id),
-        notes: prev.notes.map((note) => {
-          if (note.folderId !== id) {
+  const handleDeleteTab = useCallback((id: string) => {
+    if (id === 'principal') {
+      const nextTab = foldersRef.current[0];
+      if (!nextTab) {
+        return;
+      }
+      setStore((prev) => {
+        const currentFolders = prev.folders ?? [];
+        if (currentFolders.length === 0) {
+          return prev;
+        }
+        const [promoted, ...remainingFolders] = currentFolders;
+        return {
+          ...prev,
+          folders: remainingFolders,
+          settings: {
+            ...prev.settings,
+            appearance: {
+              ...prev.settings.appearance,
+              principalTabName: promoted.name,
+            },
+          },
+          notes: prev.notes.map((note) => {
+            if (note.folderId === promoted.id) {
+              const next = { ...note };
+              delete next.folderId;
+              return next;
+            }
             return note;
-          }
-          const next = { ...note };
-          delete next.folderId;
-          return next;
-        }),
-      }));
-      setActiveTabId((current) => (current === id ? 'principal' : current));
-    },
-    [],
-  );
+          }),
+        };
+      });
+      setActiveTabId((current) =>
+        current === 'principal' || current === nextTab.id ? 'principal' : current,
+      );
+      return;
+    }
+
+    setStore((prev) => ({
+      ...prev,
+      folders: (prev.folders ?? []).filter((folder) => folder.id !== id),
+      notes: prev.notes.map((note) => {
+        if (note.folderId !== id) {
+          return note;
+        }
+        const next = { ...note };
+        delete next.folderId;
+        return next;
+      }),
+    }));
+    setActiveTabId((current) => (current === id ? 'principal' : current));
+  }, []);
 
   const handleMoveNoteToFolder = useCallback(
     (noteId: string, folderId: string | undefined) => {

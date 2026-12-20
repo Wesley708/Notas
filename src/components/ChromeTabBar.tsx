@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppearanceSettings, NoteFolder } from '../types/note';
 import {
   CloseIcon,
-  PencilIcon,
   PlusIcon,
   SettingsIcon,
 } from './Icons';
@@ -60,6 +59,7 @@ export function ChromeTabBar({
     id: string;
     name: string;
     count: number;
+    targetName: string;
   } | null>(null);
   const [dragHoverTarget, setDragHoverTarget] = useState<ActiveTabId | null>(
     null,
@@ -265,6 +265,29 @@ export function ChromeTabBar({
     [closingTabIds, onDeleteTab],
   );
 
+  const handleRequestClosePrincipal = (event: React.MouseEvent) => {
+    event.stopPropagation();
+    const nextTab = tabs[0];
+    if (!nextTab) {
+      return;
+    }
+    if (renamingId === 'principal') {
+      renameHandledRef.current = true;
+      setRenamingId(null);
+      setRenameDraft('');
+    }
+    if (principalCount === 0) {
+      deleteTabWithAnimation('principal');
+      return;
+    }
+    setConfirmCloseTab({
+      id: 'principal',
+      name: principalName,
+      count: principalCount,
+      targetName: nextTab.name,
+    });
+  };
+
   const handleRequestCloseTab = (
     event: React.MouseEvent,
     tab: NoteFolder,
@@ -280,11 +303,18 @@ export function ChromeTabBar({
       deleteTabWithAnimation(tab.id);
       return;
     }
-    setConfirmCloseTab({ id: tab.id, name: tab.name, count });
+    setConfirmCloseTab({
+      id: tab.id,
+      name: tab.name,
+      count,
+      targetName: principalName,
+    });
   };
 
   const isPrincipalActive = activeTabId === 'principal';
   const isPrincipalHovered = dragHoverTarget === 'principal';
+  const canClosePrincipal = tabs.length > 0;
+  const isPrincipalClosing = Boolean(closingTabIds.principal);
   const controlHeight = 32;
   const firstTab = tabs[0];
   const isFirstTabActiveOrHovered =
@@ -322,7 +352,7 @@ export function ChromeTabBar({
               <div
                 key="principal-rename"
                 style={{ backgroundColor: 'var(--vn-bg)' }}
-                className="relative z-20 flex h-[38px] shrink-0 items-center rounded-t-[10px] border border-b-0 border-[var(--vn-border-subtle)] px-3"
+                className="relative z-20 flex h-[38px] w-[144px] shrink-0 items-center gap-1 rounded-t-[10px] border border-b-0 border-[var(--vn-border-subtle)] px-2 sm:w-[164px]"
               >
                 <span
                   aria-hidden="true"
@@ -348,8 +378,20 @@ export function ChromeTabBar({
                     }
                   }}
                   aria-label={`Renomear guia ${principalName}`}
-                  className="w-36 rounded-md bg-[var(--vn-card)] px-2 py-0.5 text-[13px] font-semibold text-[var(--vn-text)] focus:outline-none focus:ring-1 focus:ring-[var(--vn-accent)]"
+                  className="min-w-0 flex-1 rounded-md bg-[var(--vn-card)] px-2 py-0.5 text-[13px] font-semibold text-[var(--vn-text)] focus:outline-none focus:ring-1 focus:ring-[var(--vn-accent)]"
                 />
+                {canClosePrincipal && (
+                  <button
+                    type="button"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={handleRequestClosePrincipal}
+                    aria-label={`Excluir guia ${principalName}`}
+                    title="Excluir guia"
+                    className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--vn-muted)] transition-[background-color,color] duration-150 hover:bg-[#3A1E20] hover:text-[#F48A8A]"
+                  >
+                    <CloseIcon className="h-3 w-3" />
+                  </button>
+                )}
               </div>
             ) : (
               <div
@@ -364,7 +406,9 @@ export function ChromeTabBar({
                       ? { backgroundColor: 'var(--vn-accent-soft)' }
                       : undefined
                 }
-                className={`group relative flex h-[38px] shrink-0 items-center rounded-t-[10px] border border-b-0 transition-[background-color,color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] whitespace-nowrap ${
+                className={`group relative flex h-[38px] w-[144px] shrink-0 items-center rounded-t-[10px] border border-b-0 transition-[background-color,color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] whitespace-nowrap sm:w-[164px] ${
+                  isPrincipalClosing ? 'vn-tab-exit' : ''
+                } ${
                   isPrincipalActive
                     ? 'z-20 border-[var(--vn-border-subtle)] text-[var(--vn-text)]'
                     : isPrincipalHovered
@@ -395,43 +439,58 @@ export function ChromeTabBar({
                   onDoubleClick={() =>
                     handleStartRename('principal', principalName)
                   }
-                  title="Duplo clique para renomear"
-                  className="flex h-full cursor-pointer items-center gap-2 px-4 text-[13px] transition-colors duration-150"
+                  title={`${principalName} (duplo clique para renomear)`}
+                  className={`flex h-full min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 text-[13px] transition-colors duration-150 ${
+                    isPrincipalActive && canClosePrincipal
+                      ? 'pl-3.5 pr-1'
+                      : 'px-3.5'
+                  }`}
                 >
                   <span
-                    className={
+                    className={`min-w-0 flex-1 truncate text-left ${
                       isPrincipalActive ? 'font-semibold' : 'font-medium'
-                    }
+                    }`}
                   >
                     {principalName}
                   </span>
-                  <span className="text-[13px] font-normal text-[var(--vn-muted)] opacity-65 tabular-nums">
+                  <span className="shrink-0 text-[13px] font-normal text-[var(--vn-muted)] opacity-65 tabular-nums">
                     {principalCount}
                   </span>
                 </button>
 
-                <div
-                  style={{
-                    background: isPrincipalActive
-                      ? 'linear-gradient(to right, transparent, var(--vn-bg) 38%)'
-                      : 'linear-gradient(to right, transparent, var(--vn-surface-alt) 38%)',
-                  }}
-                  className="pointer-events-none absolute top-1 right-1 bottom-1 flex items-center pl-4 opacity-0 transition-opacity duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
-                >
+                {canClosePrincipal && isPrincipalActive && (
                   <button
                     type="button"
                     onMouseDown={(event) => event.preventDefault()}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      handleStartRename('principal', principalName);
-                    }}
-                    aria-label={`Renomear ${principalName}`}
-                    title="Renomear guia"
-                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[var(--vn-muted)] transition-[background-color,color] duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]"
+                    onClick={handleRequestClosePrincipal}
+                    aria-label={`Excluir guia ${principalName}`}
+                    title="Excluir guia"
+                    className="mr-1.5 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--vn-muted)] opacity-75 transition-[opacity,background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[#3A1E20] hover:text-[#F48A8A] hover:opacity-100"
                   >
-                    <PencilIcon className="h-3 w-3" />
+                    <CloseIcon className="h-3 w-3" />
                   </button>
-                </div>
+                )}
+
+                {canClosePrincipal && !isPrincipalActive && (
+                  <div
+                    style={{
+                      background:
+                        'linear-gradient(to right, transparent, var(--vn-surface-alt) 38%)',
+                    }}
+                    className="pointer-events-none absolute top-1 right-1 bottom-1 flex items-center pl-4 opacity-0 transition-opacity duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
+                  >
+                    <button
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={handleRequestClosePrincipal}
+                      aria-label={`Excluir guia ${principalName}`}
+                      title="Excluir guia"
+                      className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[var(--vn-muted)] transition-[background-color,color] duration-150 hover:bg-[#3A1E20] hover:text-[#F48A8A]"
+                    >
+                      <CloseIcon className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
 
                 {firstTab &&
                   !isPrincipalActive &&
@@ -472,7 +531,7 @@ export function ChromeTabBar({
                   <div
                     key={`${tab.id}-rename`}
                     style={{ backgroundColor: 'var(--vn-bg)' }}
-                    className={`relative z-20 flex h-[38px] shrink-0 items-center gap-1 rounded-t-[10px] border border-b-0 border-[var(--vn-border-subtle)] px-2.5 ${tabMotionClass}`}
+                    className={`relative z-20 flex h-[38px] w-[144px] shrink-0 items-center gap-1 rounded-t-[10px] border border-b-0 border-[var(--vn-border-subtle)] px-2 sm:w-[164px] ${tabMotionClass}`}
                   >
                     <span
                       aria-hidden="true"
@@ -498,7 +557,7 @@ export function ChromeTabBar({
                         }
                       }}
                       aria-label={`Renomear guia ${tab.name}`}
-                      className="w-36 rounded-md bg-[var(--vn-card)] px-2 py-0.5 text-[13px] font-semibold text-[var(--vn-text)] focus:outline-none focus:ring-1 focus:ring-[var(--vn-accent)]"
+                      className="min-w-0 flex-1 rounded-md bg-[var(--vn-card)] px-2 py-0.5 text-[13px] font-semibold text-[var(--vn-text)] focus:outline-none focus:ring-1 focus:ring-[var(--vn-accent)]"
                     />
                     <button
                       type="button"
@@ -506,7 +565,7 @@ export function ChromeTabBar({
                       onClick={(event) => handleRequestCloseTab(event, tab, count)}
                       aria-label={`Excluir guia ${tab.name}`}
                       title="Excluir guia"
-                      className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[var(--vn-muted)] transition-[background-color,color] duration-150 hover:bg-[#3A1E20] hover:text-[#F48A8A]"
+                      className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--vn-muted)] transition-[background-color,color] duration-150 hover:bg-[#3A1E20] hover:text-[#F48A8A]"
                     >
                       <CloseIcon className="h-3 w-3" />
                     </button>
@@ -527,7 +586,7 @@ export function ChromeTabBar({
                         ? { backgroundColor: 'var(--vn-accent-soft)' }
                         : undefined
                   }
-                  className={`group relative flex h-[38px] shrink-0 items-center rounded-t-[10px] border border-b-0 transition-[background-color,color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] whitespace-nowrap ${tabMotionClass} ${
+                  className={`group relative flex h-[38px] w-[144px] shrink-0 items-center rounded-t-[10px] border border-b-0 transition-[background-color,color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] whitespace-nowrap sm:w-[164px] ${tabMotionClass} ${
                     isSelected
                       ? 'z-20 border-[var(--vn-border-subtle)] text-[var(--vn-text)]'
                       : isHovered
@@ -556,18 +615,19 @@ export function ChromeTabBar({
                     aria-selected={isSelected}
                     onClick={() => onSelectTab(tab.id)}
                     onDoubleClick={() => handleStartRename(tab.id, tab.name)}
-                    title="Duplo clique para renomear"
-                    className={`flex h-full cursor-pointer items-center gap-2 text-[13px] transition-colors duration-150 ${
-                      isSelected ? 'pl-4 pr-1.5' : 'px-4'
+                    title={`${tab.name} (duplo clique para renomear)`}
+                    className={`flex h-full min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 text-[13px] transition-colors duration-150 ${
+                      isSelected ? 'pl-3.5 pr-1' : 'px-3.5'
                     }`}
                   >
                     <span
-                      style={{ maxWidth: `${Math.max(140, appearance.tabMaxWidth)}px` }}
-                      className={`truncate ${isSelected ? 'font-semibold' : 'font-medium'}`}
+                      className={`min-w-0 flex-1 truncate text-left ${
+                        isSelected ? 'font-semibold' : 'font-medium'
+                      }`}
                     >
                       {tab.name}
                     </span>
-                    <span className="text-[13px] font-normal text-[var(--vn-muted)] opacity-65 tabular-nums">
+                    <span className="shrink-0 text-[13px] font-normal text-[var(--vn-muted)] opacity-65 tabular-nums">
                       {count}
                     </span>
                   </button>
@@ -579,36 +639,20 @@ export function ChromeTabBar({
                       onClick={(event) => handleRequestCloseTab(event, tab, count)}
                       aria-label={`Excluir guia ${tab.name}`}
                       title="Excluir guia"
-                      className="mr-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[var(--vn-muted)] opacity-75 transition-[opacity,background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[#3A1E20] hover:text-[#F48A8A] hover:opacity-100"
+                      className="mr-1.5 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--vn-muted)] opacity-75 transition-[opacity,background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[#3A1E20] hover:text-[#F48A8A] hover:opacity-100"
                     >
                       <CloseIcon className="h-3 w-3" />
                     </button>
                   )}
 
-                  <div
-                    style={{
-                      background: isSelected
-                        ? 'linear-gradient(to right, transparent, var(--vn-bg) 34%)'
-                        : 'linear-gradient(to right, transparent, var(--vn-surface-alt) 34%)',
-                    }}
-                    className={`pointer-events-none absolute top-1 bottom-1 flex items-center gap-0.5 pl-4 opacity-0 transition-opacity duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 ${
-                      isSelected ? 'right-8' : 'right-1'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        handleStartRename(tab.id, tab.name);
+                  {!isSelected && (
+                    <div
+                      style={{
+                        background:
+                          'linear-gradient(to right, transparent, var(--vn-surface-alt) 38%)',
                       }}
-                      aria-label={`Renomear guia ${tab.name}`}
-                      title="Renomear guia"
-                      className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[var(--vn-muted)] transition-[background-color,color] duration-150 hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]"
+                      className="pointer-events-none absolute top-1 right-1 bottom-1 flex items-center pl-4 opacity-0 transition-opacity duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
                     >
-                      <PencilIcon className="h-3 w-3" />
-                    </button>
-                    {!isSelected && (
                       <button
                         type="button"
                         onMouseDown={(event) => event.preventDefault()}
@@ -619,8 +663,8 @@ export function ChromeTabBar({
                       >
                         <CloseIcon className="h-3 w-3" />
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
 
                   {showRightDivider && (
                     <span
@@ -683,7 +727,7 @@ export function ChromeTabBar({
               </strong>{' '}
               tem anotações dentro. Ao excluir, elas serão movidas para{' '}
               <strong className="font-semibold text-[var(--vn-text)]">
-                {principalName}
+                {confirmCloseTab.targetName}
               </strong>
               .
             </span>
