@@ -931,7 +931,7 @@ export function ChromeTabBar({
         </nav>
 
         {/* Ações fixas à direita, alinhadas na mesma linha das guias */}
-        <div className="relative z-10 flex h-full shrink-0 items-center gap-0.5 pr-2 pl-1 sm:gap-1 sm:pr-3">
+        <div className="relative z-10 flex h-full shrink-0 items-center gap-0.5 pr-1.5 pl-1">
           <PWAInstallButton heightPx={controlHeight} radiusPx={8} />
           <FullscreenButton
             heightPx={controlHeight}
@@ -944,15 +944,14 @@ export function ChromeTabBar({
             onClick={onOpenHelp}
             aria-label={isHelpOpen ? 'Fechar ajuda' : 'Abrir ajuda'}
             title="Ajuda"
-            style={{ height: `${controlHeight}px` }}
-            className={`inline-flex min-w-[34px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] font-medium transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] sm:px-2.5 whitespace-nowrap ${
+            style={{ height: `${controlHeight}px`, width: `${controlHeight}px` }}
+            className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               isHelpOpen
                 ? 'bg-[var(--vn-surface-alt)] text-[var(--vn-text)]'
                 : 'bg-transparent text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
             }`}
           >
             <HelpIcon className="h-4 w-4 shrink-0" />
-            <span className="hidden sm:inline">Ajuda</span>
           </button>
           <button
             type="button"
@@ -960,16 +959,15 @@ export function ChromeTabBar({
             aria-expanded={isSettingsOpen}
             onClick={onOpenSettings}
             aria-label={isSettingsOpen ? 'Fechar configurações' : 'Abrir configurações'}
-            title="Configurações"
-            style={{ height: `${controlHeight}px` }}
-            className={`inline-flex min-w-[34px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] font-medium transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] sm:px-2.5 whitespace-nowrap ${
+            title="Ajustes"
+            style={{ height: `${controlHeight}px`, width: `${controlHeight}px` }}
+            className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               isSettingsOpen
                 ? 'bg-[var(--vn-surface-alt)] text-[var(--vn-text)]'
                 : 'bg-transparent text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
             }`}
           >
             <SettingsIcon className="h-4 w-4 shrink-0" />
-            <span className="hidden sm:inline">Ajustes</span>
           </button>
         </div>
       </div>

@@ -27,14 +27,14 @@ export function PWAInstallButton({
         title="Instalar app"
         style={{
           height: `${heightPx}px`,
+          width: `${heightPx}px`,
           borderRadius: `${radiusPx}px`,
           backgroundColor: 'var(--vn-accent-soft)',
           color: 'var(--vn-accent)',
         }}
-        className="inline-flex min-w-[38px] shrink-0 cursor-pointer items-center justify-center gap-1.5 px-2.5 text-[13px] font-semibold transition-[opacity,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-85 sm:px-3 whitespace-nowrap"
+        className="inline-flex shrink-0 cursor-pointer items-center justify-center transition-[opacity,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-85"
       >
         <DownloadIcon className="h-4 w-4 shrink-0" />
-        <span className="hidden sm:inline">Instalar</span>
       </button>
     );
   }
@@ -49,12 +49,12 @@ export function PWAInstallButton({
           title="Instalar no iOS"
           style={{
             height: `${heightPx}px`,
+            width: `${heightPx}px`,
             borderRadius: `${radiusPx}px`,
           }}
-          className="inline-flex min-w-[38px] shrink-0 cursor-pointer items-center justify-center gap-1.5 bg-transparent px-2.5 text-[13px] font-medium text-[var(--vn-muted)] transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] sm:px-3 whitespace-nowrap"
+          className="inline-flex shrink-0 cursor-pointer items-center justify-center bg-transparent text-[var(--vn-muted)] transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]"
         >
           <DownloadIcon className="h-4 w-4 shrink-0" />
-          <span className="hidden sm:inline">Instalar</span>
         </button>
 
         {showIOSGuide && (

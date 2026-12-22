@@ -169,17 +169,14 @@ export function FullscreenButton({
       aria-pressed={domFullscreen}
       aria-label={domFullscreen ? 'Voltar ao normal' : 'Entrar em tela cheia'}
       title={domFullscreen ? 'Voltar ao normal' : 'Tela cheia'}
-      style={{ height: `${heightPx}px` }}
-      className="inline-flex min-w-[38px] shrink-0 cursor-pointer touch-manipulation items-center justify-center gap-1.5 rounded-lg bg-transparent px-2.5 text-[13px] font-medium text-[var(--vn-muted)] transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)] sm:px-3 whitespace-nowrap"
+      style={{ height: `${heightPx}px`, width: `${heightPx}px` }}
+      className="inline-flex shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-lg bg-transparent text-[var(--vn-muted)] transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]"
     >
       {domFullscreen ? (
         <MinimizeIcon className="h-4 w-4 shrink-0" />
       ) : (
         <MaximizeIcon className="h-4 w-4 shrink-0" />
       )}
-      <span className="hidden sm:inline">
-        {domFullscreen ? 'Voltar ao normal' : 'Tela cheia'}
-      </span>
     </button>
   );
 }
