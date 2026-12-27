@@ -624,13 +624,32 @@ export default function App() {
     }));
   }, [dictatingNoteId, speech.finalText]);
 
-  // Se o navegador encerrar a escuta sozinho, finaliza o estado de ditado da nota
+  // Se o navegador encerrar ou pausar a escuta sozinho, finaliza o estado de ditado da nota
   useEffect(() => {
-    if (dictatingNoteId && !speech.isRecording && !speech.isPaused) {
-      setDictatingNoteId(null);
-      dictationBaseTextRef.current = '';
+    if (!dictatingNoteId || speech.isRecording) {
+      return;
     }
-  }, [dictatingNoteId, speech.isPaused, speech.isRecording]);
+    const targetId = dictatingNoteId;
+    const baseText = dictationBaseTextRef.current;
+    const finalText = speech.finalText;
+    const wasPaused = speech.isPaused;
+    setDictatingNoteId(null);
+    dictationBaseTextRef.current = '';
+    if (finalText.trim()) {
+      const merged = joinDictatedText(baseText, finalText);
+      setStore((prev) => ({
+        ...prev,
+        notes: prev.notes.map((note) =>
+          note.id === targetId && note.text !== merged
+            ? { ...note, text: merged, updatedAt: Date.now() }
+            : note,
+        ),
+      }));
+    }
+    if (wasPaused) {
+      speech.cancel();
+    }
+  }, [dictatingNoteId, speech]);
 
   const stopNoteDictation = useCallback(() => {
     if (!dictatingNoteId) {
@@ -1529,11 +1548,19 @@ export default function App() {
     };
   }, [draftImages.length, draftText, showNotice, store.settings.soundFeedback]);
 
+  const {
+    isSupported: isSpeechSupported,
+    isStandby: isSpeechStandby,
+    standbyBlocked: isStandbyBlocked,
+    startStandby: startSpeechStandby,
+    stopStandby: stopSpeechStandby,
+  } = speech;
+
   // Mantém a escuta pela palavra-chave ativa quando o app está visível e ocioso
   useEffect(() => {
     const shouldStandby =
       store.settings.wakeWordEnabled &&
-      speech.isSupported &&
+      isSpeechSupported &&
       !isVoiceSessionActive &&
       !hasPendingVoiceDraft &&
       !isEditingVoiceDraft &&
@@ -1541,12 +1568,12 @@ export default function App() {
       !speechSynth.speakingNoteId &&
       isPageVisible &&
       isOnline &&
-      !speech.standbyBlocked;
+      !isStandbyBlocked;
 
     if (shouldStandby) {
-      speech.startStandby();
-    } else if (speech.isStandby) {
-      speech.stopStandby();
+      startSpeechStandby();
+    } else if (isSpeechStandby) {
+      stopSpeechStandby();
     }
   }, [
     dictatingNoteId,
@@ -1554,9 +1581,13 @@ export default function App() {
     isEditingVoiceDraft,
     isOnline,
     isPageVisible,
+    isSpeechStandby,
+    isSpeechSupported,
+    isStandbyBlocked,
     isVoiceSessionActive,
-    speech,
     speechSynth.speakingNoteId,
+    startSpeechStandby,
+    stopSpeechStandby,
     store.settings.wakeWordEnabled,
   ]);
 
@@ -2674,12 +2705,21 @@ export default function App() {
                       onCut={handleCutNote}
                       onTagClick={handleTagClick}
                       onPreviewImage={setLightboxImage}
-                      onToggleSpeak={(id, text) =>
+                      onToggleSpeak={(id, text) => {
+                        if (speechSynth.speakingNoteId === id) {
+                          speechSynth.stopSpeaking();
+                          return;
+                        }
+                        const wasStandby = speech.isStandby;
+                        if (wasStandby) {
+                          speech.stopStandby();
+                        }
                         speechSynth.toggleSpeakNote(
                           id,
                           formatChecklistForSpeech(text),
-                        )
-                      }
+                          wasStandby ? { wasMicActive: true } : undefined,
+                        );
+                      }}
                       onToggleDictate={handleToggleDictateNote}
                       onCopyError={showNotice}
                       onDragStartNote={handleDragStartNote}

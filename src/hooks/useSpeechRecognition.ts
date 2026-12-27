@@ -61,6 +61,92 @@ function isAndroidDevice(): boolean {
   return /Android/i.test(navigator.userAgent || '');
 }
 
+function isMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') {
+    return false;
+  }
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) {
+    return true;
+  }
+  return navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua);
+}
+
+function normalizeForDedupe(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]+/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function mergeFinalSegments(
+  segments: string[],
+  dedupeCumulative: boolean,
+): string {
+  if (!dedupeCumulative) {
+    return segments.filter(Boolean).join(' ');
+  }
+
+  let acc = '';
+  for (const raw of segments) {
+    const seg = raw.trim();
+    if (!seg) {
+      continue;
+    }
+    if (!acc) {
+      acc = seg;
+      continue;
+    }
+    const normAcc = normalizeForDedupe(acc);
+    const normSeg = normalizeForDedupe(seg);
+    if (!normSeg) {
+      continue;
+    }
+    // No Chrome Android com continuous=true, resultados finais podem vir acumulados
+    // ou repetir o trecho já consolidado anteriormente.
+    if (normSeg === normAcc) {
+      continue;
+    }
+    if (normAcc && normSeg.startsWith(`${normAcc} `)) {
+      acc = seg;
+      continue;
+    }
+    if (normAcc.endsWith(normSeg) && normSeg.split(' ').length >= 2) {
+      continue;
+    }
+    acc = joinSpeechSegments(acc, seg);
+  }
+  return acc;
+}
+
+function stripFinalPrefixFromInterim(
+  interim: string,
+  finalRaw: string,
+): string {
+  const cleanInterim = interim.trim();
+  const cleanFinal = finalRaw.trim();
+  if (!cleanInterim || !cleanFinal) {
+    return cleanInterim;
+  }
+  const normFinal = normalizeForDedupe(cleanFinal);
+  const normInterim = normalizeForDedupe(cleanInterim);
+  if (!normFinal || !normInterim) {
+    return cleanInterim;
+  }
+  if (normInterim === normFinal) {
+    return '';
+  }
+  if (normInterim.startsWith(`${normFinal} `)) {
+    const finalWords = cleanFinal.split(/\s+/).length;
+    const interimWords = cleanInterim.split(/\s+/);
+    if (interimWords.length > finalWords) {
+      return interimWords.slice(finalWords).join(' ');
+    }
+  }
+  return cleanInterim;
+}
+
 function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
   if (typeof window === 'undefined') {
     return null;
@@ -107,9 +193,28 @@ export interface UseSpeechRecognitionReturn {
 }
 
 const RESTART_DELAY_MS = 150;
-const ANDROID_RESTART_DELAY_MS = 220;
-const RAPID_END_THRESHOLD_MS = 450;
-const MAX_CONSECUTIVE_RAPID_ENDS = 4;
+const MOBILE_RESTART_DELAY_MS = 350;
+const MOBILE_STANDBY_RESTART_DELAY_MS = 900;
+const RAPID_END_THRESHOLD_MS = 600;
+const MAX_CONSECUTIVE_RAPID_ENDS = 3;
+
+function getWakeWordCandidates(
+  primaryPhrase: string,
+  language: SpeechLanguage,
+): string[] {
+  const candidates = [primaryPhrase.trim() || 'nova nota'];
+  if (language === 'pt-BR') {
+    const alias = 'iniciar gravação';
+    const normalizedPrimary = candidates[0]
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    if (normalizedPrimary !== 'iniciar gravacao') {
+      candidates.push(alias);
+    }
+  }
+  return candidates;
+}
 
 export function useSpeechRecognition({
   language,
@@ -145,6 +250,7 @@ export function useSpeechRecognition({
   const wakeCutoffIndexRef = useRef(0);
   const wakeResultIndexRef = useRef<number | null>(null);
   const wakePrefixWordsRef = useRef('');
+  const matchedWakePhraseRef = useRef('');
   const committedRef = useRef('');
   const sessionFinalRef = useRef('');
   const sessionFinalByIndexRef = useRef<Map<number, string>>(new Map());
@@ -160,6 +266,8 @@ export function useSpeechRecognition({
   const lastStartTimeRef = useRef<number>(0);
   const rapidEndCountRef = useRef<number>(0);
   const hasShownNoSpeechRef = useRef(false);
+  const sawResultInCycleRef = useRef(false);
+  const sawNoSpeechInCycleRef = useRef(false);
   const onNoticeRef = useRef(onNotice);
   const onVoiceCommandRef = useRef(onVoiceCommand);
   const onWakeWordTriggeredRef = useRef(onWakeWordTriggered);
@@ -351,11 +459,13 @@ export function useSpeechRecognition({
     }
 
     const isAndroid = isAndroidDevice();
+    const isMobile = isMobileDevice();
     const recognition = new Ctor();
     recognition.lang = languageRef.current;
-    // No Chrome Android, continuous=true costuma travar ou duplicar frases.
-    // Usar continuous=false com reinício automático mantém o microfone estável.
-    recognition.continuous = !isAndroid;
+    // Mantém continuous=true também no Android para evitar que o microfone
+    // fique desligando e religando a cada pausa curta na fala. Duplicatas
+    // eventuais do Chrome Android são filtradas em mergeFinalSegments().
+    recognition.continuous = true;
     recognition.interimResults = true;
 
     standbyConsumedIndexRef.current = 0;
@@ -363,6 +473,9 @@ export function useSpeechRecognition({
     wakeCutoffIndexRef.current = 0;
     wakeResultIndexRef.current = null;
     wakePrefixWordsRef.current = '';
+    matchedWakePhraseRef.current = '';
+    sawResultInCycleRef.current = false;
+    sawNoSpeechInCycleRef.current = false;
 
     recognition.onresult = (event: SpeechRecognitionEventLike) => {
       if (blockActiveResultsRef.current) {
@@ -371,9 +484,12 @@ export function useSpeechRecognition({
       hasShownNoSpeechRef.current = false;
       rapidEndCountRef.current = 0;
 
-      // Modo de escuta aguardando a palavra-chave (ex.: "nova nota")
+      // Modo de escuta aguardando a palavra-chave (ex.: "nova nota" ou "iniciar gravação")
       if (isStandbyRef.current) {
-        const phrase = wakeWordPhraseRef.current;
+        const wakeCandidates = getWakeWordCandidates(
+          wakeWordPhraseRef.current,
+          languageRef.current,
+        );
         const startIdx = Math.max(
           event.resultIndex,
           standbyConsumedIndexRef.current,
@@ -390,20 +506,33 @@ export function useSpeechRecognition({
             continue;
           }
 
-          const directMatch = extractWakeWordTrigger(transcript, phrase);
-          const combinedCandidate = lastStandbyFinalRef.current
-            ? joinSpeechSegments(lastStandbyFinalRef.current, transcript)
-            : '';
-          const crossMatch =
-            !directMatch.matched && combinedCandidate
-              ? extractWakeWordTrigger(combinedCandidate, phrase)
-              : { matched: false, afterText: '' };
+          let matchedPhrase = '';
+          let usedPrefix = '';
+          for (const candidate of wakeCandidates) {
+            const directMatch = extractWakeWordTrigger(transcript, candidate);
+            if (directMatch.matched) {
+              matchedPhrase = candidate;
+              usedPrefix = '';
+              break;
+            }
+            if (lastStandbyFinalRef.current) {
+              const combinedCandidate = joinSpeechSegments(
+                lastStandbyFinalRef.current,
+                transcript,
+              );
+              const crossMatch = extractWakeWordTrigger(
+                combinedCandidate,
+                candidate,
+              );
+              if (crossMatch.matched) {
+                matchedPhrase = candidate;
+                usedPrefix = lastStandbyFinalRef.current;
+                break;
+              }
+            }
+          }
 
-          if (directMatch.matched || crossMatch.matched) {
-            const usedPrefix = directMatch.matched
-              ? ''
-              : lastStandbyFinalRef.current;
-
+          if (matchedPhrase) {
             committedRef.current = '';
             sessionFinalRef.current = '';
             sessionFinalByIndexRef.current.clear();
@@ -412,6 +541,7 @@ export function useSpeechRecognition({
             wakeCutoffIndexRef.current = i;
             wakeResultIndexRef.current = i;
             wakePrefixWordsRef.current = usedPrefix;
+            matchedWakePhraseRef.current = matchedPhrase;
             lastStandbyFinalRef.current = '';
             standbyConsumedIndexRef.current = i;
 
@@ -476,7 +606,7 @@ export function useSpeechRecognition({
             : transcript;
           const wakeExtraction = extractWakeWordTrigger(
             combined,
-            wakeWordPhraseRef.current,
+            matchedWakePhraseRef.current || wakeWordPhraseRef.current,
           );
           effectiveTranscript = wakeExtraction.matched
             ? wakeExtraction.afterText
@@ -485,6 +615,7 @@ export function useSpeechRecognition({
             wakeCutoffIndexRef.current = i + 1;
             wakeResultIndexRef.current = null;
             wakePrefixWordsRef.current = '';
+            matchedWakePhraseRef.current = '';
           }
         }
 
@@ -499,11 +630,12 @@ export function useSpeechRecognition({
       }
 
       if (finalUpdated) {
-        const orderedFinal = Array.from(sessionFinalByIndexRef.current.entries())
+        const orderedSegments = Array.from(
+          sessionFinalByIndexRef.current.entries(),
+        )
           .sort(([a], [b]) => a - b)
-          .map(([, text]) => text)
-          .filter(Boolean)
-          .join(' ');
+          .map(([, text]) => text);
+        const orderedFinal = mergeFinalSegments(orderedSegments, isAndroid);
         sessionFinalRef.current = orderedFinal;
 
         if (onVoiceCommandRef.current) {
@@ -536,7 +668,16 @@ export function useSpeechRecognition({
         }
       }
 
-      interimRef.current = nextInterim;
+      const cleanedInterim = isAndroid
+        ? stripFinalPrefixFromInterim(nextInterim, sessionFinalRef.current)
+        : nextInterim;
+
+      if (finalUpdated || cleanedInterim.trim().length > 0) {
+        sawResultInCycleRef.current = true;
+        sawNoSpeechInCycleRef.current = false;
+      }
+
+      interimRef.current = cleanedInterim;
       syncBuffersToState();
     };
 
@@ -545,6 +686,7 @@ export function useSpeechRecognition({
 
       if (isStandbyRef.current) {
         if (code === 'no-speech') {
+          sawNoSpeechInCycleRef.current = true;
           return;
         }
         clearRestartTimer();
@@ -585,7 +727,12 @@ export function useSpeechRecognition({
       }
 
       if (code === 'no-speech') {
-        if (!hasShownNoSpeechRef.current && isRecordingRef.current) {
+        sawNoSpeechInCycleRef.current = true;
+        if (
+          !isMobile &&
+          !hasShownNoSpeechRef.current &&
+          isRecordingRef.current
+        ) {
           hasShownNoSpeechRef.current = true;
           onNoticeRef.current('Nenhuma fala detectada. Continue falando quando quiser.');
         }
@@ -651,6 +798,7 @@ export function useSpeechRecognition({
       wakeCutoffIndexRef.current = 0;
       wakeResultIndexRef.current = null;
       wakePrefixWordsRef.current = '';
+      matchedWakePhraseRef.current = '';
 
       if (!wasStandby) {
         // Consolida o trecho final da sessão atual dentro de committedText
@@ -675,6 +823,25 @@ export function useSpeechRecognition({
         return;
       }
 
+      const endedWithoutSpeech =
+        sawNoSpeechInCycleRef.current || !sawResultInCycleRef.current;
+
+      if (isMobile && isRecordingRef.current && endedWithoutSpeech) {
+        blockRestartRef.current = true;
+        isRecordingRef.current = false;
+        isPausedRef.current = true;
+        if (activeSegmentStartRef.current !== null) {
+          accumulatedMsRef.current += Date.now() - activeSegmentStartRef.current;
+          activeSegmentStartRef.current = null;
+        }
+        setIsRecording(false);
+        setIsPaused(true);
+        onNoticeRef.current(
+          'Escuta pausada por silêncio. Toque em retomar para continuar falando.',
+        );
+        return;
+      }
+
       // Proteção contra loop infinito caso o navegador encerre repetidamente rápido demais
       const elapsed = Date.now() - lastStartTimeRef.current;
       if (elapsed < RAPID_END_THRESHOLD_MS) {
@@ -688,9 +855,16 @@ export function useSpeechRecognition({
             setStandbyBlocked(true);
           } else {
             isRecordingRef.current = false;
+            if (activeSegmentStartRef.current !== null) {
+              accumulatedMsRef.current +=
+                Date.now() - activeSegmentStartRef.current;
+              activeSegmentStartRef.current = null;
+            }
+            isPausedRef.current = true;
             setIsRecording(false);
+            setIsPaused(true);
             onNoticeRef.current(
-              'A escuta foi pausada automaticamente após falhas repetidas. Toque no microfone para tentar de novo.',
+              'A escuta foi pausada automaticamente após falhas repetidas. Toque em retomar para tentar de novo.',
             );
           }
           return;
@@ -699,7 +873,11 @@ export function useSpeechRecognition({
         rapidEndCountRef.current = 0;
       }
 
-      const restartDelay = isAndroid ? ANDROID_RESTART_DELAY_MS : RESTART_DELAY_MS;
+      const restartDelay = isMobile
+        ? wasStandby && endedWithoutSpeech
+          ? MOBILE_STANDBY_RESTART_DELAY_MS
+          : MOBILE_RESTART_DELAY_MS
+        : RESTART_DELAY_MS;
       restartTimerRef.current = window.setTimeout(() => {
         restartTimerRef.current = null;
         if ((!isRecordingRef.current && !isStandbyRef.current) || blockRestartRef.current) {

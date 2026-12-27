@@ -375,17 +375,20 @@ export function SettingsModal({
     text: string;
   } | null>(null);
 
+  const isTestingVoiceRef = useRef(false);
+
   const canSynthesize =
     typeof window !== 'undefined' && 'speechSynthesis' in window;
 
   const stopVoiceTest = () => {
-    if (canSynthesize) {
+    if (isTestingVoiceRef.current && canSynthesize) {
       try {
         window.speechSynthesis.cancel();
       } catch {
         // Ignora erro caso síntese não esteja ativa
       }
     }
+    isTestingVoiceRef.current = false;
     setIsTestingVoice(false);
   };
 
@@ -394,7 +397,11 @@ export function SettingsModal({
       if (resetTimerRef.current !== null) {
         window.clearTimeout(resetTimerRef.current);
       }
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      if (
+        isTestingVoiceRef.current &&
+        typeof window !== 'undefined' &&
+        'speechSynthesis' in window
+      ) {
         try {
           window.speechSynthesis.cancel();
         } catch {
@@ -581,11 +588,19 @@ export function SettingsModal({
       );
       utterance.lang = settings.language;
       utterance.rate = settings.speechRate;
-      utterance.onend = () => setIsTestingVoice(false);
-      utterance.onerror = () => setIsTestingVoice(false);
+      utterance.onend = () => {
+        isTestingVoiceRef.current = false;
+        setIsTestingVoice(false);
+      };
+      utterance.onerror = () => {
+        isTestingVoiceRef.current = false;
+        setIsTestingVoice(false);
+      };
+      isTestingVoiceRef.current = true;
       setIsTestingVoice(true);
       window.speechSynthesis.speak(utterance);
     } catch {
+      isTestingVoiceRef.current = false;
       setIsTestingVoice(false);
     }
   };
