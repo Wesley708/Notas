@@ -1,5 +1,6 @@
 import type { Progress, TtsSession, VoiceId } from '@mintplex-labs/piper-tts-web';
 import { SpeechLanguage } from '../types/note';
+import { cleanTextForSpeech } from './speechText';
 
 export interface PiperVoiceInfo {
   voiceId: VoiceId;
@@ -174,15 +175,7 @@ export async function preloadPiperVoice(
 }
 
 export function normalizePiperChunkText(text: string): string {
-  const cleaned = text
-    .replace(/[\u{1F300}-\u{1FAFF}]/gu, ' ')
-    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
-    .replace(/\*\*|__|~~|`/g, '')
-    .replace(/\[(\d+)\]/g, '')
-    .replace(/[•·●○▪▫◆◇★☆✓✔☐☑✅❌]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return cleaned;
+  return cleanTextForSpeech(text).replace(/\s+/g, ' ').trim();
 }
 
 export function hasSpeakableCharacters(text: string): boolean {

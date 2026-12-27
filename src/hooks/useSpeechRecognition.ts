@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { SpeechLanguage } from '../types/note';
+import { SpeechLanguage, SttEngine } from '../types/note';
 import {
   extractVoiceEndCommand,
   extractWakeWordTrigger,
@@ -7,6 +7,16 @@ import {
   joinSpeechSegments,
   VoiceEndCommand,
 } from '../utils/speechFormat';
+import {
+  clearVoskModel,
+  getStoredVoskModelIds,
+  getVoskModelForLanguage,
+  isVoskCacheSupported,
+  isVoskSupported,
+  preloadVoskModel,
+  startVoskStream,
+  VoskStreamHandle,
+} from '../utils/voskStt';
 
 // Tipagens locais para compatibilidade com Chrome/Brave/Edge sem depender de lib externa
 interface SpeechRecognitionAlternativeLike {
@@ -157,6 +167,7 @@ function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
 
 export interface UseSpeechRecognitionOptions {
   language: SpeechLanguage;
+  engine?: SttEngine;
   wakeWordPhrase?: string;
   onNotice: (message: string) => void;
   onVoiceCommand?: (
@@ -174,6 +185,11 @@ export interface UseSpeechRecognitionReturn {
   isPaused: boolean;
   isStandby: boolean;
   standbyBlocked: boolean;
+  isVoskLoading: boolean;
+  isVoskCacheSupported: boolean;
+  storedVoskModels: string[];
+  preloadVoskForLanguage: () => Promise<void>;
+  clearVoskForLanguage: () => Promise<void>;
   committedText: string;
   sessionFinalText: string;
   interimText: string;
@@ -218,15 +234,22 @@ function getWakeWordCandidates(
 
 export function useSpeechRecognition({
   language,
+  engine = 'vosk',
   wakeWordPhrase = 'nova nota',
   onNotice,
   onVoiceCommand,
   onWakeWordTriggered,
   onStandbyDeleteCommand,
 }: UseSpeechRecognitionOptions): UseSpeechRecognitionReturn {
-  const [isSupported] = useState<boolean>(
+  const [browserSupported] = useState<boolean>(
     () => getSpeechRecognitionCtor() !== null,
   );
+  const [voskSupported] = useState<boolean>(() => isVoskSupported());
+  const isSupported = engine === 'vosk' ? voskSupported : browserSupported;
+  const [voskCacheSupported] = useState<boolean>(() => isVoskCacheSupported());
+  const [storedVoskModels, setStoredVoskModels] = useState<string[]>([]);
+  const [isVoskLoading, setIsVoskLoading] = useState(false);
+
   const [isRecording, setIsRecording] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [isStandby, setIsStandby] = useState(false);
@@ -239,6 +262,10 @@ export function useSpeechRecognition({
   const [startedAt, setStartedAt] = useState<number | null>(null);
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const voskStreamRef = useRef<VoskStreamHandle | null>(null);
+  const voskWakeTriggeredRef = useRef(false);
+  const voskSuppressInterimRef = useRef(false);
+  const engineRef = useRef<SttEngine>(engine);
   const isRecordingRef = useRef(false);
   const isPausedRef = useRef(false);
   const isStandbyRef = useRef(false);
@@ -292,6 +319,58 @@ export function useSpeechRecognition({
   useEffect(() => {
     wakeWordPhraseRef.current = wakeWordPhrase.trim() || 'nova nota';
   }, [wakeWordPhrase]);
+
+  useEffect(() => {
+    engineRef.current = engine;
+  }, [engine]);
+
+  const refreshStoredVoskModels = useCallback(async () => {
+    if (!voskCacheSupported) {
+      setStoredVoskModels([]);
+      return;
+    }
+    const ids = await getStoredVoskModelIds();
+    setStoredVoskModels(ids);
+  }, [voskCacheSupported]);
+
+  useEffect(() => {
+    void refreshStoredVoskModels();
+  }, [refreshStoredVoskModels]);
+
+  const preloadVoskForLanguage = useCallback(async () => {
+    const config = getVoskModelForLanguage(languageRef.current);
+    setIsVoskLoading(true);
+    try {
+      await preloadVoskModel(languageRef.current);
+      await refreshStoredVoskModels();
+      onNoticeRef.current(
+        `${config.label} pronto para uso offline no aparelho.`,
+      );
+    } catch (error) {
+      onNoticeRef.current(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Não foi possível baixar o modelo offline do Vosk.',
+      );
+    } finally {
+      setIsVoskLoading(false);
+    }
+  }, [refreshStoredVoskModels]);
+
+  const clearVoskForLanguage = useCallback(async () => {
+    const config = getVoskModelForLanguage(languageRef.current);
+    if (voskStreamRef.current) {
+      voskStreamRef.current.cancel();
+      voskStreamRef.current = null;
+    }
+    try {
+      await clearVoskModel(languageRef.current);
+      await refreshStoredVoskModels();
+      onNoticeRef.current(`Modelo offline (${config.label}) removido.`);
+    } catch {
+      onNoticeRef.current('Não foi possível remover o modelo offline agora.');
+    }
+  }, [refreshStoredVoskModels]);
 
   useEffect(() => {
     languageRef.current = language;
@@ -364,11 +443,21 @@ export function useSpeechRecognition({
       interimRef.current.trim().length > 0 ||
       sessionFinalByIndexRef.current.size > 0;
 
+    const hadVolatileInterim = interimRef.current.trim().length > 0;
     committedRef.current = nextText;
     sessionFinalRef.current = '';
     sessionFinalByIndexRef.current.clear();
     interimRef.current = '';
     syncBuffersToState();
+
+    // No modo Vosk mantemos o microfone aberto e apenas ignoramos parciais residuais
+    // até o próximo resultado finalizado da frase atual
+    if (engineRef.current === 'vosk') {
+      if (hadVolatileInterim) {
+        voskSuppressInterimRef.current = true;
+      }
+      return true;
+    }
 
     // Reinicia discretamente a instância de reconhecimento quando havia texto recente
     // para que o navegador não reenvie a palavra apagada no próximo evento onresult
@@ -409,11 +498,24 @@ export function useSpeechRecognition({
     (shouldAbort: boolean) => {
       clearRestartTimer();
       blockActiveResultsRef.current = false;
+      voskWakeTriggeredRef.current = false;
+      voskSuppressInterimRef.current = false;
       isRecordingRef.current = false;
       isStandbyRef.current = false;
       blockRestartRef.current = true;
       setIsRecording(false);
       setIsStandby(false);
+      setIsVoskLoading(false);
+
+      const voskStream = voskStreamRef.current;
+      voskStreamRef.current = null;
+      if (voskStream) {
+        if (shouldAbort) {
+          voskStream.cancel();
+        } else {
+          void voskStream.stop();
+        }
+      }
 
       const instance = recognitionRef.current;
       recognitionRef.current = null;
@@ -435,7 +537,322 @@ export function useSpeechRecognition({
 
   const startCycleRef = useRef<() => boolean>(() => false);
 
+  const startVoskCycle = useCallback((): boolean => {
+    if (!isVoskSupported()) {
+      onNoticeRef.current(
+        'Reconhecimento offline (Vosk) não suportado neste navegador. Alterne para o modo Navegador.',
+      );
+      return false;
+    }
+
+    clearRestartTimer();
+
+    if (voskStreamRef.current) {
+      const prev = voskStreamRef.current;
+      voskStreamRef.current = null;
+      prev.cancel();
+    }
+    if (recognitionRef.current) {
+      const previous = recognitionRef.current;
+      recognitionRef.current = null;
+      detachRecognition(previous);
+      try {
+        previous.abort();
+      } catch {
+        // Ignora erro ao descartar sessão anterior
+      }
+    }
+
+    lastStandbyFinalRef.current = '';
+    matchedWakePhraseRef.current = '';
+    wakePrefixWordsRef.current = '';
+    voskWakeTriggeredRef.current = false;
+    voskSuppressInterimRef.current = false;
+    setIsVoskLoading(true);
+
+    const handle = startVoskStream({
+      language: languageRef.current,
+      onReady: () => {
+        setIsVoskLoading(false);
+        void refreshStoredVoskModels();
+      },
+      onPartialResult: (partial) => {
+        if (blockActiveResultsRef.current) {
+          return;
+        }
+        const trimmed = partial.trim();
+
+        if (isStandbyRef.current) {
+          if (!trimmed) {
+            return;
+          }
+          const wakeCandidates = getWakeWordCandidates(
+            wakeWordPhraseRef.current,
+            languageRef.current,
+          );
+          let matchedPhrase = '';
+          let usedPrefix = '';
+          let afterText = '';
+          for (const candidate of wakeCandidates) {
+            const directMatch = extractWakeWordTrigger(trimmed, candidate);
+            if (directMatch.matched) {
+              matchedPhrase = candidate;
+              usedPrefix = '';
+              afterText = directMatch.afterText;
+              break;
+            }
+            if (lastStandbyFinalRef.current) {
+              const combined = joinSpeechSegments(
+                lastStandbyFinalRef.current,
+                trimmed,
+              );
+              const crossMatch = extractWakeWordTrigger(combined, candidate);
+              if (crossMatch.matched) {
+                matchedPhrase = candidate;
+                usedPrefix = lastStandbyFinalRef.current;
+                afterText = crossMatch.afterText;
+                break;
+              }
+            }
+          }
+
+          if (matchedPhrase) {
+            committedRef.current = '';
+            sessionFinalRef.current = '';
+            sessionFinalByIndexRef.current.clear();
+            interimRef.current = afterText;
+            voskWakeTriggeredRef.current = true;
+            matchedWakePhraseRef.current = matchedPhrase;
+            wakePrefixWordsRef.current = usedPrefix;
+            lastStandbyFinalRef.current = '';
+
+            const now = Date.now();
+            startedAtRef.current = now;
+            accumulatedMsRef.current = 0;
+            activeSegmentStartRef.current = now;
+            isStandbyRef.current = false;
+            isPausedRef.current = false;
+            isRecordingRef.current = true;
+            setIsStandby(false);
+            setIsPaused(false);
+            setStartedAt(now);
+            setIsRecording(true);
+            syncBuffersToState();
+            onWakeWordTriggeredRef.current?.();
+          }
+          return;
+        }
+
+        if (voskSuppressInterimRef.current) {
+          return;
+        }
+
+        let effectivePartial = trimmed;
+        if (voskWakeTriggeredRef.current && trimmed) {
+          const combined = wakePrefixWordsRef.current
+            ? joinSpeechSegments(wakePrefixWordsRef.current, trimmed)
+            : trimmed;
+          const wakeExtraction = extractWakeWordTrigger(
+            combined,
+            matchedWakePhraseRef.current || wakeWordPhraseRef.current,
+          );
+          effectivePartial = wakeExtraction.matched
+            ? wakeExtraction.afterText
+            : '';
+        }
+
+        interimRef.current = effectivePartial;
+        syncBuffersToState();
+      },
+      onResult: (rawText) => {
+        if (blockActiveResultsRef.current) {
+          return;
+        }
+        const trimmed = rawText.trim();
+        if (!trimmed) {
+          return;
+        }
+
+        if (isStandbyRef.current) {
+          const wakeCandidates = getWakeWordCandidates(
+            wakeWordPhraseRef.current,
+            languageRef.current,
+          );
+          let matchedPhrase = '';
+          let afterText = '';
+          for (const candidate of wakeCandidates) {
+            const directMatch = extractWakeWordTrigger(trimmed, candidate);
+            if (directMatch.matched) {
+              matchedPhrase = candidate;
+              afterText = directMatch.afterText;
+              break;
+            }
+            if (lastStandbyFinalRef.current) {
+              const combined = joinSpeechSegments(
+                lastStandbyFinalRef.current,
+                trimmed,
+              );
+              const crossMatch = extractWakeWordTrigger(combined, candidate);
+              if (crossMatch.matched) {
+                matchedPhrase = candidate;
+                afterText = crossMatch.afterText;
+                break;
+              }
+            }
+          }
+
+          if (matchedPhrase) {
+            committedRef.current = '';
+            sessionFinalRef.current = afterText;
+            sessionFinalByIndexRef.current.clear();
+            interimRef.current = '';
+            voskWakeTriggeredRef.current = false;
+            matchedWakePhraseRef.current = '';
+            wakePrefixWordsRef.current = '';
+            lastStandbyFinalRef.current = '';
+
+            const now = Date.now();
+            startedAtRef.current = now;
+            accumulatedMsRef.current = 0;
+            activeSegmentStartRef.current = now;
+            isStandbyRef.current = false;
+            isPausedRef.current = false;
+            isRecordingRef.current = true;
+            setIsStandby(false);
+            setIsPaused(false);
+            setStartedAt(now);
+            setIsRecording(true);
+            syncBuffersToState();
+            onWakeWordTriggeredRef.current?.();
+            return;
+          }
+
+          if (onStandbyDeleteCommandRef.current) {
+            const standbyCmd = extractVoiceEndCommand(
+              trimmed,
+              languageRef.current,
+            );
+            if (standbyCmd.command === 'delete') {
+              lastStandbyFinalRef.current = '';
+              onStandbyDeleteCommandRef.current();
+              return;
+            }
+          }
+
+          lastStandbyFinalRef.current = trimmed;
+          return;
+        }
+
+        if (voskSuppressInterimRef.current) {
+          voskSuppressInterimRef.current = false;
+          interimRef.current = '';
+          syncBuffersToState();
+          return;
+        }
+
+        let effectiveFinal = trimmed;
+        if (voskWakeTriggeredRef.current) {
+          const combined = wakePrefixWordsRef.current
+            ? joinSpeechSegments(wakePrefixWordsRef.current, trimmed)
+            : trimmed;
+          const wakeExtraction = extractWakeWordTrigger(
+            combined,
+            matchedWakePhraseRef.current || wakeWordPhraseRef.current,
+          );
+          effectiveFinal = wakeExtraction.matched
+            ? wakeExtraction.afterText
+            : '';
+          voskWakeTriggeredRef.current = false;
+          matchedWakePhraseRef.current = '';
+          wakePrefixWordsRef.current = '';
+        }
+
+        if (effectiveFinal.trim()) {
+          sessionFinalRef.current = joinSpeechSegments(
+            sessionFinalRef.current,
+            effectiveFinal.trim(),
+          );
+        }
+        interimRef.current = '';
+
+        if (onVoiceCommandRef.current && sessionFinalRef.current.trim()) {
+          const combinedRaw = joinSpeechSegments(
+            committedRef.current,
+            sessionFinalRef.current,
+          );
+          const { command, cleanedText } = extractVoiceEndCommand(
+            combinedRaw,
+            languageRef.current,
+          );
+          if (command) {
+            let totalMs = accumulatedMsRef.current;
+            if (activeSegmentStartRef.current !== null) {
+              totalMs += Date.now() - activeSegmentStartRef.current;
+            }
+            const formatted = formatSpeechText(
+              cleanedText,
+              languageRef.current,
+            );
+            const durationSec = formatted
+              ? Math.max(1, Math.round(totalMs / 1000))
+              : 0;
+            blockActiveResultsRef.current = true;
+            stopInternal(true);
+            resetBuffers();
+            onVoiceCommandRef.current(command, formatted, durationSec);
+            return;
+          }
+        }
+
+        syncBuffersToState();
+      },
+      onError: (error, code) => {
+        voskStreamRef.current = null;
+        setIsVoskLoading(false);
+
+        if (isStandbyRef.current) {
+          clearRestartTimer();
+          blockRestartRef.current = true;
+          isStandbyRef.current = false;
+          setIsStandby(false);
+          standbyBlockedRef.current = true;
+          setStandbyBlocked(true);
+          if (standbyFromGestureRef.current || code === 'not-allowed') {
+            onNoticeRef.current(error.message);
+          }
+          return;
+        }
+
+        clearRestartTimer();
+        blockRestartRef.current = true;
+        isRecordingRef.current = false;
+        isPausedRef.current = false;
+        if (activeSegmentStartRef.current !== null) {
+          accumulatedMsRef.current += Date.now() - activeSegmentStartRef.current;
+          activeSegmentStartRef.current = null;
+        }
+        setIsRecording(false);
+        setIsPaused(false);
+        onNoticeRef.current(error.message);
+      },
+    });
+
+    voskStreamRef.current = handle;
+    return true;
+  }, [
+    clearRestartTimer,
+    detachRecognition,
+    refreshStoredVoskModels,
+    resetBuffers,
+    stopInternal,
+    syncBuffersToState,
+  ]);
+
   const startCycle = useCallback((): boolean => {
+    if (engineRef.current === 'vosk') {
+      return startVoskCycle();
+    }
+
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       onNoticeRef.current(
@@ -447,6 +864,11 @@ export function useSpeechRecognition({
     clearRestartTimer();
 
     // Garante que nenhuma instância antiga fique pendurada ouvindo em paralelo
+    if (voskStreamRef.current) {
+      const prevVosk = voskStreamRef.current;
+      voskStreamRef.current = null;
+      prevVosk.cancel();
+    }
     if (recognitionRef.current) {
       const previous = recognitionRef.current;
       recognitionRef.current = null;
@@ -910,7 +1332,7 @@ export function useSpeechRecognition({
       }
       return false;
     }
-  }, [clearRestartTimer, detachRecognition, resetBuffers, stopInternal, syncBuffersToState]);
+  }, [clearRestartTimer, detachRecognition, resetBuffers, startVoskCycle, stopInternal, syncBuffersToState]);
 
   useEffect(() => {
     startCycleRef.current = startCycle;
@@ -928,9 +1350,13 @@ export function useSpeechRecognition({
       return true;
     }
 
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    if (
+      engineRef.current === 'browser' &&
+      typeof navigator !== 'undefined' &&
+      !navigator.onLine
+    ) {
       onNoticeRef.current(
-        'Sem conexão com a internet. A transcrição de voz exige rede no navegador — use nota por texto offline.',
+        'Sem conexão com a internet. A transcrição de voz exige rede no navegador — alterne para Vosk offline ou use nota por texto.',
       );
       return false;
     }
@@ -983,7 +1409,11 @@ export function useSpeechRecognition({
       if (!fromGesture && standbyBlockedRef.current) {
         return false;
       }
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      if (
+        engineRef.current === 'browser' &&
+        typeof navigator !== 'undefined' &&
+        !navigator.onLine
+      ) {
         return false;
       }
 
@@ -1062,9 +1492,13 @@ export function useSpeechRecognition({
       return false;
     }
 
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    if (
+      engineRef.current === 'browser' &&
+      typeof navigator !== 'undefined' &&
+      !navigator.onLine
+    ) {
       onNoticeRef.current(
-        'Sem conexão com a internet. A transcrição de voz exige rede no navegador.',
+        'Sem conexão com a internet. A transcrição de voz exige rede no navegador — alterne para Vosk offline.',
       );
       return false;
     }
@@ -1150,6 +1584,11 @@ export function useSpeechRecognition({
     isPaused,
     isStandby,
     standbyBlocked,
+    isVoskLoading,
+    isVoskCacheSupported: voskCacheSupported,
+    storedVoskModels,
+    preloadVoskForLanguage,
+    clearVoskForLanguage,
     committedText,
     sessionFinalText,
     interimText: formattedInterimText,

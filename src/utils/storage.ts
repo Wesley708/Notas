@@ -2,12 +2,12 @@ import {
   DEFAULT_APPEARANCE,
   DEFAULT_SETTINGS,
   DEFAULT_STORAGE,
-  KokoroPtVoice,
   Note,
   NoteFolder,
   NoteImage,
   SpeechLanguage,
   STORAGE_KEY,
+  SttEngine,
   TtsEngine,
   VozNotaSettings,
   VozNotaStorage,
@@ -19,8 +19,8 @@ import {
 } from './appearance';
 
 const VALID_LANGUAGES = new Set<SpeechLanguage>(['pt-BR', 'en-US', 'es-ES']);
-const VALID_TTS_ENGINES = new Set<TtsEngine>(['browser', 'piper', 'kokoro']);
-const VALID_KOKORO_PT_VOICES = new Set<KokoroPtVoice>(['pf_dora', 'pm_alex']);
+const VALID_TTS_ENGINES = new Set<TtsEngine>(['browser', 'piper']);
+const VALID_STT_ENGINES = new Set<SttEngine>(['browser', 'vosk']);
 
 function sanitizeImages(raw: unknown): NoteImage[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) {
@@ -104,18 +104,18 @@ function sanitizeSettings(raw: unknown): VozNotaSettings {
       ? (candidate.ttsEngine as TtsEngine)
       : DEFAULT_SETTINGS.ttsEngine;
 
-  const kokoroVoice: KokoroPtVoice =
-    typeof candidate.kokoroVoice === 'string' &&
-    VALID_KOKORO_PT_VOICES.has(candidate.kokoroVoice as KokoroPtVoice)
-      ? (candidate.kokoroVoice as KokoroPtVoice)
-      : DEFAULT_SETTINGS.kokoroVoice;
+  const sttEngine: SttEngine =
+    typeof candidate.sttEngine === 'string' &&
+    VALID_STT_ENGINES.has(candidate.sttEngine as SttEngine)
+      ? (candidate.sttEngine as SttEngine)
+      : DEFAULT_SETTINGS.sttEngine;
 
   return {
     language,
     soundFeedback,
     speechRate,
     ttsEngine,
-    kokoroVoice,
+    sttEngine,
     wakeWordEnabled,
     wakeWordPhrase,
     appearance: sanitizeAppearance(candidate.appearance),

@@ -1,10 +1,10 @@
 import {
   DEFAULT_SETTINGS,
-  KokoroPtVoice,
   Note,
   NoteFolder,
   NoteImage,
   SpeechLanguage,
+  SttEngine,
   TtsEngine,
   VozNotaSettings,
 } from '../types/note';
@@ -68,15 +68,13 @@ function sanitizeImportedSettings(raw: unknown): VozNotaSettings | undefined {
       : '';
   const wakeWordPhrase = rawWakePhrase || DEFAULT_SETTINGS.wakeWordPhrase;
   const ttsEngine: TtsEngine =
-    obj.ttsEngine === 'browser' ||
-    obj.ttsEngine === 'piper' ||
-    obj.ttsEngine === 'kokoro'
+    obj.ttsEngine === 'browser' || obj.ttsEngine === 'piper'
       ? obj.ttsEngine
       : DEFAULT_SETTINGS.ttsEngine;
-  const kokoroVoice: KokoroPtVoice =
-    obj.kokoroVoice === 'pf_dora' || obj.kokoroVoice === 'pm_alex'
-      ? obj.kokoroVoice
-      : DEFAULT_SETTINGS.kokoroVoice;
+  const sttEngine: SttEngine =
+    obj.sttEngine === 'browser' || obj.sttEngine === 'vosk'
+      ? obj.sttEngine
+      : DEFAULT_SETTINGS.sttEngine;
   const appearance = sanitizeAppearance(obj.appearance);
 
   return {
@@ -84,7 +82,7 @@ function sanitizeImportedSettings(raw: unknown): VozNotaSettings | undefined {
     soundFeedback,
     speechRate,
     ttsEngine,
-    kokoroVoice,
+    sttEngine,
     wakeWordEnabled,
     wakeWordPhrase,
     appearance,
@@ -127,8 +125,11 @@ export function buildMarkdownBackup(
     };
     const engineLabel: Record<TtsEngine, string> = {
       piper: 'Voz neural offline (Piper)',
-      kokoro: 'Voz neural expressiva (Kokoro-82M)',
       browser: 'Leitor do navegador',
+    };
+    const sttLabel: Record<SttEngine, string> = {
+      vosk: 'Vosk offline (WebAssembly)',
+      browser: 'Navegador (Web Speech API)',
     };
     lines.push('## Configurações', '');
     lines.push(`- Idioma: ${languageLabel[settings.language] ?? settings.language}`);
@@ -136,6 +137,9 @@ export function buildMarkdownBackup(
     lines.push(`- Velocidade da leitura: ${settings.speechRate}×`);
     lines.push(
       `- Modo de leitura: ${engineLabel[settings.ttsEngine] ?? engineLabel.piper}`,
+    );
+    lines.push(
+      `- Modo de escuta: ${sttLabel[settings.sttEngine] ?? sttLabel.vosk}`,
     );
     lines.push(
       `- Palavra-chave de voz: ${settings.wakeWordEnabled ? `Ativada ("${settings.wakeWordPhrase}")` : 'Desativada'}`,

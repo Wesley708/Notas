@@ -2,15 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppearanceSettings,
   NoteFolder,
+  SttEngine,
   TabIconId,
   TtsEngine,
 } from '../types/note';
 import {
   CloseIcon,
   HelpIcon,
-  KokoroVoiceIcon,
   LoaderIcon,
+  MicIcon,
   NeuralVoiceIcon,
+  OfflineMicIcon,
   PaletteIcon,
   PlusIcon,
   SettingsIcon,
@@ -52,6 +54,9 @@ interface ChromeTabBarProps {
   onOpenSettings: () => void;
   isHelpOpen?: boolean;
   onOpenHelp: () => void;
+  sttEngine: SttEngine;
+  isVoskLoading?: boolean;
+  onToggleSttEngine: () => void;
   ttsEngine: TtsEngine;
   isTtsPreparing?: boolean;
   onToggleTtsEngine: () => void;
@@ -91,6 +96,9 @@ export function ChromeTabBar({
   onOpenSettings,
   isHelpOpen = false,
   onOpenHelp,
+  sttEngine,
+  isVoskLoading = false,
+  onToggleSttEngine,
   ttsEngine,
   isTtsPreparing = false,
   onToggleTtsEngine,
@@ -954,22 +962,59 @@ export function ChromeTabBar({
           />
           <button
             type="button"
+            data-stt-toggle="true"
+            aria-pressed={sttEngine === 'vosk'}
+            onClick={onToggleSttEngine}
+            aria-label={
+              sttEngine === 'vosk'
+                ? 'Escuta offline (Vosk) ativa. Clique para usar o reconhecimento do navegador.'
+                : 'Escuta pelo navegador ativa. Clique para usar o Vosk offline.'
+            }
+            title={
+              sttEngine === 'vosk'
+                ? 'Escuta: Vosk offline · clique para alternar'
+                : 'Escuta: Navegador (Web Speech) · clique para alternar'
+            }
+            style={{
+              height: `${controlHeight}px`,
+              ...(sttEngine === 'vosk'
+                ? {
+                    backgroundColor: 'var(--vn-accent-soft)',
+                    color: 'var(--vn-accent)',
+                  }
+                : undefined),
+            }}
+            className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[12px] font-medium transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              sttEngine === 'vosk'
+                ? ''
+                : 'bg-transparent text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
+            }`}
+          >
+            {isVoskLoading && sttEngine === 'vosk' ? (
+              <LoaderIcon className="h-4 w-4 shrink-0 animate-spin" />
+            ) : sttEngine === 'vosk' ? (
+              <OfflineMicIcon className="h-4 w-4 shrink-0" />
+            ) : (
+              <MicIcon className="h-4 w-4 shrink-0" />
+            )}
+            <span className="hidden sm:inline">
+              {sttEngine === 'vosk' ? 'Vosk' : 'Web'}
+            </span>
+          </button>
+          <button
+            type="button"
             data-tts-toggle="true"
-            aria-pressed={ttsEngine !== 'browser'}
+            aria-pressed={ttsEngine === 'piper'}
             onClick={onToggleTtsEngine}
             aria-label={
               ttsEngine === 'piper'
-                ? 'Voz neural leve (Piper) ativa. Clique para alternar para Kokoro.'
-                : ttsEngine === 'kokoro'
-                  ? 'Voz neural expressiva (Kokoro) ativa. Clique para alternar para o leitor do navegador.'
-                  : 'Leitor do navegador ativo. Clique para alternar para Piper.'
+                ? 'Modo de voz neural offline (Piper) ativo. Clique para usar o leitor do navegador.'
+                : 'Leitor do navegador ativo. Clique para usar a voz neural offline (Piper).'
             }
             title={
               ttsEngine === 'piper'
-                ? 'Leitura: Piper (offline leve) · clique para alternar'
-                : ttsEngine === 'kokoro'
-                  ? 'Leitura: Kokoro (voz expressiva) · clique para alternar'
-                  : 'Leitura: Leitor do navegador · clique para alternar'
+                ? 'Leitura: Voz offline (Piper) · clique para alternar'
+                : 'Leitura: Leitor do navegador · clique para alternar'
             }
             style={{
               height: `${controlHeight}px`,
@@ -978,36 +1023,23 @@ export function ChromeTabBar({
                     backgroundColor: 'var(--vn-accent-soft)',
                     color: 'var(--vn-accent)',
                   }
-                : ttsEngine === 'kokoro'
-                  ? {
-                      backgroundColor: 'var(--vn-accent)',
-                      color: 'var(--vn-accent-ink)',
-                    }
-                  : undefined),
+                : undefined),
             }}
             className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[12px] font-medium transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              ttsEngine === 'browser'
-                ? 'bg-transparent text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
-                : ttsEngine === 'kokoro'
-                  ? 'font-semibold'
-                  : ''
+              ttsEngine === 'piper'
+                ? ''
+                : 'bg-transparent text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
             }`}
           >
-            {isTtsPreparing && ttsEngine !== 'browser' ? (
+            {isTtsPreparing && ttsEngine === 'piper' ? (
               <LoaderIcon className="h-4 w-4 shrink-0 animate-spin" />
             ) : ttsEngine === 'piper' ? (
               <NeuralVoiceIcon className="h-4 w-4 shrink-0" />
-            ) : ttsEngine === 'kokoro' ? (
-              <KokoroVoiceIcon className="h-4 w-4 shrink-0" />
             ) : (
               <VolumeIcon className="h-4 w-4 shrink-0" />
             )}
             <span className="hidden sm:inline">
-              {ttsEngine === 'piper'
-                ? 'Piper'
-                : ttsEngine === 'kokoro'
-                  ? 'Kokoro'
-                  : 'Navegador'}
+              {ttsEngine === 'piper' ? 'Piper' : 'Navegador'}
             </span>
           </button>
           <button

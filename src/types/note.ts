@@ -1,8 +1,8 @@
 export type SpeechLanguage = 'pt-BR' | 'en-US' | 'es-ES';
 
-export type TtsEngine = 'browser' | 'piper' | 'kokoro';
+export type TtsEngine = 'browser' | 'piper';
 
-export type KokoroPtVoice = 'pf_dora' | 'pm_alex';
+export type SttEngine = 'browser' | 'vosk';
 
 export type FontFamilyId =
   | 'poppins'
@@ -124,7 +124,7 @@ export interface VozNotaSettings {
   soundFeedback: boolean;
   speechRate: number;
   ttsEngine: TtsEngine;
-  kokoroVoice: KokoroPtVoice;
+  sttEngine: SttEngine;
   wakeWordEnabled: boolean;
   wakeWordPhrase: string;
   appearance: AppearanceSettings;
@@ -189,7 +189,7 @@ export const DEFAULT_SETTINGS: VozNotaSettings = {
   soundFeedback: true,
   speechRate: 1,
   ttsEngine: 'piper',
-  kokoroVoice: 'pf_dora',
+  sttEngine: 'vosk',
   wakeWordEnabled: true,
   wakeWordPhrase: 'nova nota',
   appearance: DEFAULT_APPEARANCE,

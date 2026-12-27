@@ -784,27 +784,6 @@ export function NeuralVoiceIcon(props: IconProps) {
   );
 }
 
-export function KokoroVoiceIcon(props: IconProps) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.85}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      {...props}
-    >
-      <path d="M4 10v4" />
-      <path d="M8 7v10" />
-      <path d="M12 4v16" />
-      <path d="M16 7v10" />
-      <path d="M20 10v4" />
-    </svg>
-  );
-}
-
 export function LoaderIcon(props: IconProps) {
   return (
     <svg
@@ -821,6 +800,24 @@ export function LoaderIcon(props: IconProps) {
   );
 }
 
-
-
-
+export function OfflineMicIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      {...props}
+    >
+      <rect x="7" y="3" width="6" height="11" rx="3" />
+      <path d="M3.5 11a6.5 6.5 0 0 0 13 0" />
+      <path d="M10 17.5v3.5" />
+      <path d="M7 21h6" />
+      <path d="M19 4v4" />
+      <path d="M17 6h4" />
+    </svg>
+  );
+}
