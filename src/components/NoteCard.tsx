@@ -36,6 +36,7 @@ import {
   CopyIcon,
   GripIcon,
   ImageIcon,
+  LoaderIcon,
   MicIcon,
   PinFilledIcon,
   PinOutlineIcon,
@@ -57,6 +58,7 @@ interface NoteCardProps {
   isDragged?: boolean;
   dropPosition?: 'before' | 'after' | null;
   isSpeaking?: boolean;
+  isPreparingSpeech?: boolean;
   isDictating?: boolean;
   dictationInterimText?: string;
   isSelectionMode?: boolean;
@@ -140,6 +142,7 @@ export function NoteCard({
   isDragged = false,
   dropPosition = null,
   isSpeaking = false,
+  isPreparingSpeech = false,
   isDictating = false,
   dictationInterimText = '',
   isSelectionMode = false,
@@ -1048,16 +1051,20 @@ export function NoteCard({
               onClick={() => onToggleSpeak(note.id, draftText)}
               aria-pressed={isSpeaking}
               aria-label={
-                isSpeaking
-                  ? 'Parar leitura em voz alta'
-                  : 'Ouvir nota em voz alta'
+                isPreparingSpeech
+                  ? 'Preparando voz offline (clique para cancelar)'
+                  : isSpeaking
+                    ? 'Parar leitura em voz alta'
+                    : 'Ouvir nota em voz alta'
               }
               title={
-                isSpeaking
-                  ? 'Parar leitura'
-                  : draftText.trim()
-                    ? 'Ouvir nota em voz alta'
-                    : 'Sem texto para ler'
+                isPreparingSpeech
+                  ? 'Gerando áudio...'
+                  : isSpeaking
+                    ? 'Parar leitura'
+                    : draftText.trim()
+                      ? 'Ouvir nota em voz alta'
+                      : 'Sem texto para ler'
               }
               style={
                 isSpeaking
@@ -1073,7 +1080,9 @@ export function NoteCard({
                   : 'text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
               }`}
             >
-              {isSpeaking ? (
+              {isPreparingSpeech ? (
+                <LoaderIcon className="h-3.5 w-3.5 animate-spin" />
+              ) : isSpeaking ? (
                 <StopSquareIcon className="h-3.5 w-3.5" />
               ) : (
                 <VolumeIcon className="h-3.5 w-3.5" />

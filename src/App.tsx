@@ -23,9 +23,11 @@ import {
   NoteImage,
   SpeechLanguage,
   TabIconId,
+  TtsEngine,
   VozNotaStorage,
 } from './types/note';
 import { getAppearanceCssVars } from './utils/appearance';
+import { getPiperVoiceForLanguage } from './utils/piperTts';
 import {
   dataUrlOrRemoteToBlob,
   extractClipboardImages,
@@ -51,6 +53,7 @@ import {
 } from './utils/storage';
 
 const LONG_PRESS_THRESHOLD_MS = 320;
+const SETTINGS_VOICE_TEST_ID = '__settings_voice_test__';
 
 export default function App() {
   const [store, setStore] = useState<VozNotaStorage>(() => loadStorage());
@@ -207,6 +210,7 @@ export default function App() {
   const speechSynth = useSpeechSynthesis({
     language: store.settings.language,
     rate: store.settings.speechRate,
+    engine: store.settings.ttsEngine,
     onNotice: showNotice,
   });
 
@@ -2458,6 +2462,65 @@ export default function App() {
     }));
   }, []);
 
+  const handleChangeTtsEngine = useCallback(
+    (ttsEngine: TtsEngine) => {
+      speechSynth.stopSpeaking();
+      setStore((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          ttsEngine,
+        },
+      }));
+      showNotice(
+        ttsEngine === 'piper'
+          ? 'Leitura: Voz neural offline (Piper).'
+          : 'Leitura: Leitor do navegador.',
+      );
+    },
+    [showNotice, speechSynth],
+  );
+
+  const handleToggleTtsEngine = useCallback(() => {
+    handleChangeTtsEngine(
+      store.settings.ttsEngine === 'piper' ? 'browser' : 'piper',
+    );
+  }, [handleChangeTtsEngine, store.settings.ttsEngine]);
+
+  const handleToggleVoiceTest = useCallback(
+    (previewText: string) => {
+      if (speechSynth.speakingNoteId === SETTINGS_VOICE_TEST_ID) {
+        speechSynth.stopSpeaking();
+        return;
+      }
+      const wasStandby = speech.isStandby;
+      if (wasStandby) {
+        speech.stopStandby();
+      }
+      speechSynth.toggleSpeakNote(
+        SETTINGS_VOICE_TEST_ID,
+        previewText,
+        wasStandby ? { wasMicActive: true } : undefined,
+      );
+    },
+    [speech, speechSynth],
+  );
+
+  const handleStopVoiceTest = useCallback(() => {
+    if (speechSynth.speakingNoteId === SETTINGS_VOICE_TEST_ID) {
+      speechSynth.stopSpeaking();
+    }
+  }, [speechSynth]);
+
+  const activePiperVoice = getPiperVoiceForLanguage(store.settings.language);
+  const isCurrentPiperVoiceStored = speechSynth.storedPiperVoices.includes(
+    activePiperVoice.voiceId,
+  );
+  const piperDownloadPercent =
+    speechSynth.piperDownloadProgress?.voiceId === activePiperVoice.voiceId
+      ? speechSynth.piperDownloadProgress.percent
+      : null;
+
   const handleChangeAppearance = useCallback(
     (patch: Partial<AppearanceSettings>) => {
       setStore((prev) => ({
@@ -2588,6 +2651,12 @@ export default function App() {
           setIsSettingsOpen(false);
           setIsHelpOpen((open) => !open);
         }}
+        ttsEngine={store.settings.ttsEngine}
+        isPiperPreparing={
+          speechSynth.preparingNoteId !== null ||
+          speechSynth.piperDownloadProgress !== null
+        }
+        onToggleTtsEngine={handleToggleTtsEngine}
         onNotify={showNotice}
       />
 
@@ -2692,6 +2761,7 @@ export default function App() {
                         dropTarget?.id === note.id ? dropTarget.position : null
                       }
                       isSpeaking={speechSynth.speakingNoteId === note.id}
+                      isPreparingSpeech={speechSynth.preparingNoteId === note.id}
                       isDictating={dictatingNoteId === note.id}
                       dictationInterimText={
                         dictatingNoteId === note.id ? speech.interimText : ''
@@ -2837,6 +2907,20 @@ export default function App() {
           onChangeLanguage={handleChangeLanguage}
           onToggleSoundFeedback={handleToggleSoundFeedback}
           onChangeSpeechRate={handleChangeSpeechRate}
+          onChangeTtsEngine={handleChangeTtsEngine}
+          isTestingVoice={speechSynth.speakingNoteId === SETTINGS_VOICE_TEST_ID}
+          isPreparingVoiceTest={speechSynth.preparingNoteId === SETTINGS_VOICE_TEST_ID}
+          onToggleVoiceTest={handleToggleVoiceTest}
+          onStopVoiceTest={handleStopVoiceTest}
+          isPiperCacheSupported={speechSynth.isPiperCacheSupported}
+          isCurrentPiperVoiceStored={isCurrentPiperVoiceStored}
+          piperDownloadPercent={piperDownloadPercent}
+          onPreloadPiperVoice={() => {
+            void speechSynth.preloadPiperForLanguage();
+          }}
+          onClearPiperVoice={() => {
+            void speechSynth.clearPiperForLanguage();
+          }}
           onToggleWakeWord={handleToggleWakeWord}
           onChangeWakeWordPhrase={handleChangeWakeWordPhrase}
           onChangeAppearance={handleChangeAppearance}

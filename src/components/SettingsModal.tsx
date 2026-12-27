@@ -8,6 +8,7 @@ import {
   NoteFolder,
   SpeechLanguage,
   TimestampPosition,
+  TtsEngine,
   VozNotaSettings,
 } from '../types/note';
 import {
@@ -22,12 +23,15 @@ import {
   exportNotesAsMarkdown,
   parseImportedBackup,
 } from '../utils/exportBackup';
+import { getPiperVoiceForLanguage } from '../utils/piperTts';
 import { formatNoteCount } from '../utils/storage';
 import {
   ChevronDownIcon,
   CloseIcon,
   CopyIcon,
   DownloadIcon,
+  LoaderIcon,
+  NeuralVoiceIcon,
   StopSquareIcon,
   TrashIcon,
   VolumeIcon,
@@ -44,6 +48,16 @@ interface SettingsModalProps {
   onChangeLanguage: (language: SpeechLanguage) => void;
   onToggleSoundFeedback: () => void;
   onChangeSpeechRate: (rate: number) => void;
+  onChangeTtsEngine: (engine: TtsEngine) => void;
+  isTestingVoice: boolean;
+  isPreparingVoiceTest: boolean;
+  onToggleVoiceTest: (previewText: string) => void;
+  onStopVoiceTest: () => void;
+  isPiperCacheSupported: boolean;
+  isCurrentPiperVoiceStored: boolean;
+  piperDownloadPercent: number | null;
+  onPreloadPiperVoice: () => void;
+  onClearPiperVoice: () => void;
   onToggleWakeWord: () => void;
   onChangeWakeWordPhrase: (phrase: string) => void;
   onChangeAppearance: (patch: Partial<AppearanceSettings>) => void;
@@ -340,6 +354,16 @@ export function SettingsModal({
   onChangeLanguage,
   onToggleSoundFeedback,
   onChangeSpeechRate,
+  onChangeTtsEngine,
+  isTestingVoice,
+  isPreparingVoiceTest,
+  onToggleVoiceTest,
+  onStopVoiceTest,
+  isPiperCacheSupported,
+  isCurrentPiperVoiceStored,
+  piperDownloadPercent,
+  onPreloadPiperVoice,
+  onClearPiperVoice,
   onToggleWakeWord,
   onChangeWakeWordPhrase,
   onChangeAppearance,
@@ -368,45 +392,21 @@ export function SettingsModal({
     settings.wakeWordPhrase,
   );
   const [resetNotice, setResetNotice] = useState(false);
-  const [isTestingVoice, setIsTestingVoice] = useState(false);
   const resetTimerRef = useRef<number | null>(null);
   const [feedback, setFeedback] = useState<{
     tone: 'success' | 'error';
     text: string;
   } | null>(null);
 
-  const isTestingVoiceRef = useRef(false);
-
-  const canSynthesize =
-    typeof window !== 'undefined' && 'speechSynthesis' in window;
-
-  const stopVoiceTest = () => {
-    if (isTestingVoiceRef.current && canSynthesize) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // Ignora erro caso síntese não esteja ativa
-      }
-    }
-    isTestingVoiceRef.current = false;
-    setIsTestingVoice(false);
-  };
+  const onStopVoiceTestRef = useRef(onStopVoiceTest);
+  useEffect(() => {
+    onStopVoiceTestRef.current = onStopVoiceTest;
+  }, [onStopVoiceTest]);
 
   useEffect(() => {
     return () => {
       if (resetTimerRef.current !== null) {
         window.clearTimeout(resetTimerRef.current);
-      }
-      if (
-        isTestingVoiceRef.current &&
-        typeof window !== 'undefined' &&
-        'speechSynthesis' in window
-      ) {
-        try {
-          window.speechSynthesis.cancel();
-        } catch {
-          // Ignora erro no desmontar
-        }
       }
     };
   }, []);
@@ -422,7 +422,7 @@ export function SettingsModal({
       setPasteImportText('');
       setFeedback(null);
       setResetNotice(false);
-      stopVoiceTest();
+      onStopVoiceTestRef.current();
       setSwipeOffsetX(0);
       setIsSwiping(false);
       touchStartRef.current = null;
@@ -574,40 +574,12 @@ export function SettingsModal({
   };
 
   const handleToggleVoiceTest = () => {
-    if (!canSynthesize) {
-      return;
-    }
-    if (isTestingVoice) {
-      stopVoiceTest();
-      return;
-    }
-    try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(
-        SPEECH_PREVIEW_TEXT[settings.language],
-      );
-      utterance.lang = settings.language;
-      utterance.rate = settings.speechRate;
-      utterance.onend = () => {
-        isTestingVoiceRef.current = false;
-        setIsTestingVoice(false);
-      };
-      utterance.onerror = () => {
-        isTestingVoiceRef.current = false;
-        setIsTestingVoice(false);
-      };
-      isTestingVoiceRef.current = true;
-      setIsTestingVoice(true);
-      window.speechSynthesis.speak(utterance);
-    } catch {
-      isTestingVoiceRef.current = false;
-      setIsTestingVoice(false);
-    }
+    onToggleVoiceTest(SPEECH_PREVIEW_TEXT[settings.language]);
   };
 
   const handleSwitchTab = (tab: SettingsTab) => {
     if (tab !== activeTab) {
-      stopVoiceTest();
+      onStopVoiceTest();
       setActiveTab(tab);
     }
   };
@@ -759,6 +731,13 @@ export function SettingsModal({
         : 'bottom';
 
   const commands = VOICE_COMMANDS[settings.language];
+  const currentPiperVoice = getPiperVoiceForLanguage(settings.language);
+  const canSynthesize =
+    settings.ttsEngine === 'piper'
+      ? typeof window !== 'undefined' &&
+        typeof WebAssembly !== 'undefined' &&
+        typeof Audio !== 'undefined'
+      : typeof window !== 'undefined' && 'speechSynthesis' in window;
 
   return (
     <>
@@ -1498,7 +1477,7 @@ export function SettingsModal({
                       id="voznota-language-select"
                       value={settings.language}
                       onChange={(event) => {
-                        stopVoiceTest();
+                        onStopVoiceTest();
                         onChangeLanguage(event.target.value as SpeechLanguage);
                       }}
                       className="w-full cursor-pointer appearance-none rounded-xl border border-transparent bg-[var(--vn-card)] px-3.5 py-2.5 pr-10 text-[13px] text-[var(--vn-text)] transition-[border-color,background-color] duration-150 hover:border-[var(--vn-border)] focus:border-[var(--vn-accent)] focus:outline-none"
@@ -1632,6 +1611,125 @@ export function SettingsModal({
                 </section>
 
                 <section className="space-y-3 border-t border-[var(--vn-border-subtle)] pt-5">
+                  <div>
+                    <span className="mb-2 block text-[13px] font-medium text-[var(--vn-text)]">
+                      Modo de leitura em voz alta
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Modo de leitura em voz alta"
+                      className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--vn-tabbar-bg)] p-1"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={settings.ttsEngine === 'piper'}
+                        onClick={() => {
+                          if (settings.ttsEngine !== 'piper') {
+                            onStopVoiceTest();
+                            onChangeTtsEngine('piper');
+                          }
+                        }}
+                        style={
+                          settings.ttsEngine === 'piper'
+                            ? {
+                                backgroundColor: 'var(--vn-card)',
+                                color: 'var(--vn-text)',
+                              }
+                            : undefined
+                        }
+                        className={`flex min-h-[36px] cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] transition-[background-color,color,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                          settings.ttsEngine === 'piper'
+                            ? 'font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.22)]'
+                            : 'font-medium text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
+                        }`}
+                      >
+                        <NeuralVoiceIcon className="h-3.5 w-3.5 shrink-0" />
+                        Piper (Offline)
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={settings.ttsEngine === 'browser'}
+                        onClick={() => {
+                          if (settings.ttsEngine !== 'browser') {
+                            onStopVoiceTest();
+                            onChangeTtsEngine('browser');
+                          }
+                        }}
+                        style={
+                          settings.ttsEngine === 'browser'
+                            ? {
+                                backgroundColor: 'var(--vn-card)',
+                                color: 'var(--vn-text)',
+                              }
+                            : undefined
+                        }
+                        className={`flex min-h-[36px] cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] transition-[background-color,color,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                          settings.ttsEngine === 'browser'
+                            ? 'font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.22)]'
+                            : 'font-medium text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
+                        }`}
+                      >
+                        <VolumeIcon className="h-3.5 w-3.5 shrink-0" />
+                        Navegador
+                      </button>
+                    </div>
+                  </div>
+
+                  {settings.ttsEngine === 'piper' && (
+                    <div className="vn-animate-fade-up rounded-xl bg-[var(--vn-card)] p-3.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <span className="block text-[13px] font-medium text-[var(--vn-text)]">
+                            {currentPiperVoice.label}
+                          </span>
+                          <span className="mt-0.5 block text-[12px] text-[var(--vn-muted)]">
+                            {piperDownloadPercent !== null
+                              ? `Baixando modelo offline... ${piperDownloadPercent}%`
+                              : isCurrentPiperVoiceStored
+                                ? 'Modelo salvo no aparelho · funciona sem internet'
+                                : `Baixa no 1º uso (${currentPiperVoice.approxSizeLabel}) e fica salvo offline`}
+                          </span>
+                        </div>
+                        {isPiperCacheSupported && piperDownloadPercent === null && (
+                          isCurrentPiperVoiceStored ? (
+                            <button
+                              type="button"
+                              onClick={onClearPiperVoice}
+                              className="shrink-0 cursor-pointer rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[#3A1E20] hover:text-[#F48A8A]"
+                            >
+                              Remover
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={onPreloadPiperVoice}
+                              style={{
+                                backgroundColor: 'var(--vn-accent-soft)',
+                                color: 'var(--vn-accent)',
+                              }}
+                              className="shrink-0 cursor-pointer rounded-lg px-2.5 py-1.5 text-[12px] font-semibold transition-opacity duration-150 hover:opacity-85"
+                            >
+                              Baixar voz
+                            </button>
+                          )
+                        )}
+                      </div>
+                      {piperDownloadPercent !== null && (
+                        <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--vn-tabbar-bg)]">
+                          <div
+                            style={{
+                              width: `${piperDownloadPercent}%`,
+                              backgroundColor: 'var(--vn-accent)',
+                            }}
+                            className="h-full rounded-full transition-[width] duration-150"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+
+                <section className="space-y-3 border-t border-[var(--vn-border-subtle)] pt-5">
                   <RangeField
                     id="voznota-speechrate-range"
                     label="Velocidade da leitura em voz alta"
@@ -1642,7 +1740,7 @@ export function SettingsModal({
                     step={0.05}
                     onChange={(value) => {
                       if (isTestingVoice) {
-                        stopVoiceTest();
+                        onStopVoiceTest();
                       }
                       onChangeSpeechRate(value);
                     }}
@@ -1662,7 +1760,7 @@ export function SettingsModal({
                           aria-pressed={active}
                           onClick={() => {
                             if (isTestingVoice) {
-                              stopVoiceTest();
+                              onStopVoiceTest();
                             }
                             onChangeSpeechRate(preset.value);
                           }}
@@ -1704,7 +1802,12 @@ export function SettingsModal({
                           : 'bg-[var(--vn-card)] text-[var(--vn-text)] hover:bg-[var(--vn-surface-alt)]'
                       }`}
                     >
-                      {isTestingVoice ? (
+                      {isPreparingVoiceTest ? (
+                        <>
+                          <LoaderIcon className="h-3.5 w-3.5 animate-spin" />
+                          Gerando voz... (toque para cancelar)
+                        </>
+                      ) : isTestingVoice ? (
                         <>
                           <StopSquareIcon className="h-3.5 w-3.5" />
                           Parar teste

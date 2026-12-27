@@ -4,6 +4,7 @@ import {
   NoteFolder,
   NoteImage,
   SpeechLanguage,
+  TtsEngine,
   VozNotaSettings,
 } from '../types/note';
 import {
@@ -65,12 +66,17 @@ function sanitizeImportedSettings(raw: unknown): VozNotaSettings | undefined {
       ? obj.wakeWordPhrase.trim().replace(/\s+/g, ' ').slice(0, 40)
       : '';
   const wakeWordPhrase = rawWakePhrase || DEFAULT_SETTINGS.wakeWordPhrase;
+  const ttsEngine: TtsEngine =
+    obj.ttsEngine === 'browser' || obj.ttsEngine === 'piper'
+      ? obj.ttsEngine
+      : DEFAULT_SETTINGS.ttsEngine;
   const appearance = sanitizeAppearance(obj.appearance);
 
   return {
     language,
     soundFeedback,
     speechRate,
+    ttsEngine,
     wakeWordEnabled,
     wakeWordPhrase,
     appearance,
@@ -115,6 +121,9 @@ export function buildMarkdownBackup(
     lines.push(`- Idioma: ${languageLabel[settings.language] ?? settings.language}`);
     lines.push(`- Sons de feedback: ${settings.soundFeedback ? 'Ativado' : 'Desativado'}`);
     lines.push(`- Velocidade da leitura: ${settings.speechRate}×`);
+    lines.push(
+      `- Modo de leitura: ${settings.ttsEngine === 'piper' ? 'Voz neural offline (Piper)' : 'Leitor do navegador'}`,
+    );
     lines.push(
       `- Palavra-chave de voz: ${settings.wakeWordEnabled ? `Ativada ("${settings.wakeWordPhrase}")` : 'Desativada'}`,
     );

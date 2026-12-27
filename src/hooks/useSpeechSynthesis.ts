@@ -1,14 +1,35 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { SpeechLanguage } from '../types/note';
+import type { VoiceId } from '@mintplex-labs/piper-tts-web';
+import { SpeechLanguage, TtsEngine } from '../types/note';
+import {
+  getPiperVoiceForLanguage,
+  getStoredPiperVoices,
+  hasSpeakableCharacters,
+  isPiperCacheSupported,
+  isPiperSupported,
+  PiperProgressHandler,
+  preloadPiperVoice,
+  removeStoredPiperVoice,
+  synthesizePiperChunk,
+} from '../utils/piperTts';
 
 interface UseSpeechSynthesisOptions {
   language: SpeechLanguage;
   rate?: number;
+  engine?: TtsEngine;
   onNotice?: (message: string) => void;
 }
 
-const MAX_CHUNK_LENGTH = 160;
+export interface PiperDownloadProgress {
+  voiceId: VoiceId;
+  percent: number;
+}
+
+const MAX_BROWSER_CHUNK_LENGTH = 160;
+const MAX_PIPER_CHUNK_LENGTH = 200;
 const DESKTOP_KEEPALIVE_MS = 10000;
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
 function isMobileSpeechDevice(): boolean {
   if (typeof navigator === 'undefined') {
@@ -23,6 +44,9 @@ function isMobileSpeechDevice(): boolean {
 
 function cleanReadableLine(line: string): string {
   return line
+    .replace(/^\s{0,3}#{1,6}\s+/, '')
+    .replace(/\*\*|__|~~|`/g, '')
+    .replace(/\[(\d+)\]/g, '')
     .replace(/(^|\s)#([a-zA-Z0-9À-ÿ_-]+)/g, '$1$2')
     .replace(/[ \t]+/g, ' ')
     .trim();
@@ -71,7 +95,6 @@ function splitLongPiece(text: string, maxLength: number): string[] {
     const slice = remaining.slice(0, maxLength + 1);
     let splitIdx = -1;
 
-    // Prioriza pausa natural em pontuação forte
     for (
       let i = Math.min(maxLength, slice.length - 1);
       i >= Math.floor(maxLength * 0.4);
@@ -87,7 +110,6 @@ function splitLongPiece(text: string, maxLength: number): string[] {
       }
     }
 
-    // Depois prioriza vírgula, ponto e vírgula, dois pontos ou travessão
     if (splitIdx === -1) {
       for (
         let i = Math.min(maxLength, slice.length - 1);
@@ -105,7 +127,6 @@ function splitLongPiece(text: string, maxLength: number): string[] {
       }
     }
 
-    // Por fim, quebra no último espaço disponível para não cortar palavras
     if (splitIdx === -1) {
       const lastSpace = slice.lastIndexOf(' ', maxLength);
       splitIdx = lastSpace > 0 ? lastSpace : maxLength;
@@ -126,7 +147,7 @@ function splitLongPiece(text: string, maxLength: number): string[] {
 
 function splitTextIntoSpeechChunks(
   rawText: string,
-  maxLength = MAX_CHUNK_LENGTH,
+  maxLength = MAX_BROWSER_CHUNK_LENGTH,
 ): string[] {
   const lines = rawText
     .replace(/\r\n/g, '\n')
@@ -213,27 +234,58 @@ function pickBestVoice(
 export function useSpeechSynthesis({
   language,
   rate = 1,
+  engine = 'piper',
   onNotice,
 }: UseSpeechSynthesisOptions) {
-  const isSupported =
+  const isBrowserSupported =
     typeof window !== 'undefined' &&
     'speechSynthesis' in window &&
     typeof SpeechSynthesisUtterance !== 'undefined';
 
+  const isPiperCapable = isPiperSupported();
+  const isSupported = engine === 'piper' ? isPiperCapable : isBrowserSupported;
+
   const [speakingNoteId, setSpeakingNoteId] = useState<string | null>(null);
+  const [preparingNoteId, setPreparingNoteId] = useState<string | null>(null);
+  const [piperDownloadProgress, setPiperDownloadProgress] =
+    useState<PiperDownloadProgress | null>(null);
+  const [storedPiperVoices, setStoredPiperVoices] = useState<VoiceId[]>([]);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() =>
-    isSupported ? window.speechSynthesis.getVoices() : [],
+    isBrowserSupported ? window.speechSynthesis.getVoices() : [],
   );
 
   const activeUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const activeObjectUrlRef = useRef<string | null>(null);
+  const activeAudioDoneRef = useRef<(() => void) | null>(null);
   const sessionIdRef = useRef(0);
   const startTimerRef = useRef<number | null>(null);
   const handoffRetryTimerRef = useRef<number | null>(null);
   const keepAliveTimerRef = useRef<number | null>(null);
+  const rateRef = useRef(Math.min(2, Math.max(0.5, rate)));
   const onNoticeRef = useRef(onNotice);
+
   useEffect(() => {
     onNoticeRef.current = onNotice;
   }, [onNotice]);
+
+  useEffect(() => {
+    const clamped = Math.min(2, Math.max(0.5, rate));
+    rateRef.current = clamped;
+    if (audioRef.current) {
+      audioRef.current.playbackRate = clamped;
+    }
+  }, [rate]);
+
+  const refreshStoredPiperVoices = useCallback(async () => {
+    const list = await getStoredPiperVoices();
+    setStoredPiperVoices(list);
+    return list;
+  }, []);
+
+  useEffect(() => {
+    void refreshStoredPiperVoices();
+  }, [refreshStoredPiperVoices]);
 
   const clearTimers = useCallback(() => {
     if (startTimerRef.current !== null) {
@@ -250,8 +302,70 @@ export function useSpeechSynthesis({
     }
   }, []);
 
+  const cleanupAudioPlayback = useCallback(() => {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.onended = null;
+      audio.onerror = null;
+      try {
+        audio.pause();
+      } catch {
+        // Ignora erro ao pausar
+      }
+      audio.removeAttribute('src');
+      try {
+        audio.load();
+      } catch {
+        // Ignora erro ao resetar
+      }
+    }
+    if (activeObjectUrlRef.current) {
+      URL.revokeObjectURL(activeObjectUrlRef.current);
+      activeObjectUrlRef.current = null;
+    }
+    const resolvePending = activeAudioDoneRef.current;
+    activeAudioDoneRef.current = null;
+    resolvePending?.();
+  }, []);
+
+  const unlockAudioElement = useCallback(() => {
+    if (typeof Audio === 'undefined') {
+      return null;
+    }
+    let audio = audioRef.current;
+    if (!audio) {
+      audio = new Audio();
+      audio.preload = 'auto';
+      audioRef.current = audio;
+    }
+    try {
+      audio.muted = true;
+      audio.src = SILENT_WAV_DATA_URI;
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        void playPromise
+          .then(() => {
+            if (audio && audio.src === SILENT_WAV_DATA_URI) {
+              audio.pause();
+              audio.muted = false;
+            }
+          })
+          .catch(() => {
+            if (audio) {
+              audio.muted = false;
+            }
+          });
+      } else {
+        audio.muted = false;
+      }
+    } catch {
+      audio.muted = false;
+    }
+    return audio;
+  }, []);
+
   useEffect(() => {
-    if (!isSupported) {
+    if (!isBrowserSupported) {
       return undefined;
     }
 
@@ -264,32 +378,115 @@ export function useSpeechSynthesis({
     return () => {
       window.speechSynthesis.removeEventListener('voiceschanged', syncVoices);
     };
-  }, [isSupported]);
+  }, [isBrowserSupported]);
 
   const stopSpeaking = useCallback(() => {
     sessionIdRef.current += 1;
     clearTimers();
     activeUtteranceRef.current = null;
-    if (isSupported) {
+    cleanupAudioPlayback();
+    if (isBrowserSupported) {
       try {
         window.speechSynthesis.cancel();
       } catch {
         // Ignora erro caso o motor de fala já esteja parado
       }
     }
+    setPreparingNoteId(null);
     setSpeakingNoteId(null);
-  }, [clearTimers, isSupported]);
+  }, [cleanupAudioPlayback, clearTimers, isBrowserSupported]);
 
-  const speakNote = useCallback(
+  const playWavBlob = useCallback(
+    (blob: Blob, sessionId: number): Promise<void> => {
+      return new Promise((resolve, reject) => {
+        if (sessionIdRef.current !== sessionId) {
+          resolve();
+          return;
+        }
+
+        const audio = audioRef.current ?? new Audio();
+        audioRef.current = audio;
+        audio.onended = null;
+        audio.onerror = null;
+        if (activeObjectUrlRef.current) {
+          URL.revokeObjectURL(activeObjectUrlRef.current);
+          activeObjectUrlRef.current = null;
+        }
+        const prevDone = activeAudioDoneRef.current;
+        activeAudioDoneRef.current = null;
+        prevDone?.();
+
+        if (sessionIdRef.current !== sessionId) {
+          resolve();
+          return;
+        }
+
+        const objectUrl = URL.createObjectURL(blob);
+        activeObjectUrlRef.current = objectUrl;
+
+        let settled = false;
+        const finish = (err?: Error) => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          activeAudioDoneRef.current = null;
+          audio.onended = null;
+          audio.onerror = null;
+          if (activeObjectUrlRef.current === objectUrl) {
+            URL.revokeObjectURL(objectUrl);
+            activeObjectUrlRef.current = null;
+          }
+          if (err) {
+            reject(err);
+          } else {
+            resolve();
+          }
+        };
+
+        activeAudioDoneRef.current = () => finish();
+
+        audio.onended = () => finish();
+        audio.onerror = () =>
+          finish(new Error('Falha ao reproduzir o áudio gerado.'));
+
+        audio.muted = false;
+        audio.volume = 1;
+        audio.playbackRate = rateRef.current;
+        if ('preservesPitch' in audio) {
+          audio.preservesPitch = true;
+        }
+        audio.src = objectUrl;
+
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch((err: unknown) => {
+            if (sessionIdRef.current !== sessionId) {
+              finish();
+              return;
+            }
+            const message =
+              err instanceof Error && err.name === 'NotAllowedError'
+                ? 'O navegador bloqueou a reprodução automática. Toque novamente para ouvir.'
+                : 'Não foi possível reproduzir o áudio desta nota.';
+            finish(new Error(message));
+          });
+        }
+      });
+    },
+    [cleanupAudioPlayback],
+  );
+
+  const speakWithBrowser = useCallback(
     (noteId: string, rawText: string, options?: { wasMicActive?: boolean }) => {
-      if (!isSupported) {
+      if (!isBrowserSupported) {
         onNoticeRef.current?.(
-          'A leitura em voz alta não é suportada neste navegador.',
+          'A leitura pelo navegador não é suportada neste aparelho.',
         );
         return;
       }
 
-      const chunks = splitTextIntoSpeechChunks(rawText);
+      const chunks = splitTextIntoSpeechChunks(rawText, MAX_BROWSER_CHUNK_LENGTH);
       if (chunks.length === 0) {
         onNoticeRef.current?.(
           'Esta nota não possui texto para ler em voz alta.',
@@ -300,7 +497,9 @@ export function useSpeechSynthesis({
       const sessionId = sessionIdRef.current + 1;
       sessionIdRef.current = sessionId;
       clearTimers();
+      cleanupAudioPlayback();
       activeUtteranceRef.current = null;
+      setPreparingNoteId(null);
 
       let hadActiveSpeech = false;
       try {
@@ -318,7 +517,7 @@ export function useSpeechSynthesis({
       const availableVoices =
         voices.length > 0 ? voices : window.speechSynthesis.getVoices();
       const matchedVoice = pickBestVoice(availableVoices, language);
-      const clampedRate = Math.min(2, Math.max(0.5, rate));
+      const clampedRate = rateRef.current;
       const wasMicActive = Boolean(options?.wasMicActive);
       let retriedAfterMicHandoff = false;
 
@@ -405,11 +604,7 @@ export function useSpeechSynthesis({
           ) {
             return;
           }
-          if (
-            index === 0 &&
-            wasMicActive &&
-            !retriedAfterMicHandoff
-          ) {
+          if (index === 0 && wasMicActive && !retriedAfterMicHandoff) {
             retriedAfterMicHandoff = true;
             if (handoffRetryTimerRef.current !== null) {
               window.clearTimeout(handoffRetryTimerRef.current);
@@ -434,8 +629,6 @@ export function useSpeechSynthesis({
           }
           window.speechSynthesis.speak(utterance);
 
-          // Se o microfone em espera estava fechando no celular e o áudio não
-          // iniciou em 360ms, tenta uma vez mais após o foco de áudio liberar.
           if (index === 0 && wasMicActive && !retriedAfterMicHandoff) {
             handoffRetryTimerRef.current = window.setTimeout(() => {
               handoffRetryTimerRef.current = null;
@@ -471,7 +664,6 @@ export function useSpeechSynthesis({
       startKeepAlive();
 
       if (hadActiveSpeech) {
-        // Evita que um cancel() assíncrono no Chrome/Android cancele a nova fala
         startTimerRef.current = window.setTimeout(() => {
           startTimerRef.current = null;
           speakChunk(0);
@@ -480,7 +672,150 @@ export function useSpeechSynthesis({
         speakChunk(0);
       }
     },
-    [clearTimers, isSupported, language, rate, voices],
+    [cleanupAudioPlayback, clearTimers, isBrowserSupported, language, voices],
+  );
+
+  const speakWithPiper = useCallback(
+    async (noteId: string, rawText: string) => {
+      if (!isPiperCapable) {
+        onNoticeRef.current?.(
+          'A voz neural offline não é suportada neste navegador.',
+        );
+        return;
+      }
+
+      const chunks = splitTextIntoSpeechChunks(
+        rawText,
+        MAX_PIPER_CHUNK_LENGTH,
+      ).filter(hasSpeakableCharacters);
+
+      if (chunks.length === 0) {
+        onNoticeRef.current?.(
+          'Esta nota não possui texto para ler em voz alta.',
+        );
+        return;
+      }
+
+      // Desbloqueia o elemento de áudio no gesto síncrono do toque (essencial no celular)
+      unlockAudioElement();
+
+      const sessionId = sessionIdRef.current + 1;
+      sessionIdRef.current = sessionId;
+      clearTimers();
+      activeUtteranceRef.current = null;
+      if (isBrowserSupported) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // Ignora falha ao cancelar fala anterior
+        }
+      }
+
+      const voiceInfo = getPiperVoiceForLanguage(language);
+      const isAlreadyCached = storedPiperVoices.includes(voiceInfo.voiceId);
+      let announcedDownload = false;
+      let lastNotifiedPct = -1;
+
+      setSpeakingNoteId(noteId);
+      setPreparingNoteId(noteId);
+
+      const handleProgress: PiperProgressHandler = ({
+        voiceId,
+        percent,
+      }) => {
+        if (sessionIdRef.current !== sessionId) {
+          return;
+        }
+        setPiperDownloadProgress({ voiceId, percent });
+        if (!announcedDownload && !isAlreadyCached) {
+          announcedDownload = true;
+          onNoticeRef.current?.(
+            `Baixando voz offline (${voiceInfo.approxSizeLabel}) pela primeira vez...`,
+          );
+        }
+        if (percent - lastNotifiedPct >= 25 && percent < 100) {
+          lastNotifiedPct = percent;
+        }
+      };
+
+      try {
+        let nextChunkPromise: Promise<Blob | null> | null =
+          synthesizePiperChunk(voiceInfo.voiceId, chunks[0], handleProgress);
+
+        for (let i = 0; i < chunks.length; i += 1) {
+          if (sessionIdRef.current !== sessionId) {
+            return;
+          }
+
+          const wavBlob = await nextChunkPromise;
+          if (sessionIdRef.current !== sessionId) {
+            return;
+          }
+
+          if (i === 0) {
+            setPiperDownloadProgress(null);
+            setPreparingNoteId(null);
+            if (!isAlreadyCached) {
+              void refreshStoredPiperVoices();
+            }
+          }
+
+          if (i + 1 < chunks.length) {
+            nextChunkPromise = synthesizePiperChunk(
+              voiceInfo.voiceId,
+              chunks[i + 1],
+              handleProgress,
+            );
+          } else {
+            nextChunkPromise = null;
+          }
+
+          if (!wavBlob) {
+            continue;
+          }
+
+          await playWavBlob(wavBlob, sessionId);
+        }
+      } catch (err) {
+        if (sessionIdRef.current !== sessionId) {
+          return;
+        }
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Não foi possível gerar a voz offline desta nota.';
+        onNoticeRef.current?.(message);
+      } finally {
+        if (sessionIdRef.current === sessionId) {
+          setPreparingNoteId(null);
+          setSpeakingNoteId(null);
+          setPiperDownloadProgress((current) =>
+            current?.voiceId === voiceInfo.voiceId ? null : current,
+          );
+        }
+      }
+    },
+    [
+      clearTimers,
+      isBrowserSupported,
+      isPiperCapable,
+      language,
+      playWavBlob,
+      refreshStoredPiperVoices,
+      storedPiperVoices,
+      unlockAudioElement,
+    ],
+  );
+
+  const speakNote = useCallback(
+    (noteId: string, rawText: string, options?: { wasMicActive?: boolean }) => {
+      if (engine === 'piper') {
+        void speakWithPiper(noteId, rawText);
+        return;
+      }
+      speakWithBrowser(noteId, rawText, options);
+    },
+    [engine, speakWithBrowser, speakWithPiper],
   );
 
   const toggleSpeakNote = useCallback(
@@ -494,12 +829,60 @@ export function useSpeechSynthesis({
     [speakNote, speakingNoteId, stopSpeaking],
   );
 
+  const preloadPiperForLanguage = useCallback(async () => {
+    if (!isPiperCapable) {
+      onNoticeRef.current?.(
+        'A voz neural offline não é suportada neste navegador.',
+      );
+      return false;
+    }
+    const voiceInfo = getPiperVoiceForLanguage(language);
+    try {
+      setPiperDownloadProgress({ voiceId: voiceInfo.voiceId, percent: 0 });
+      await preloadPiperVoice(voiceInfo.voiceId, ({ voiceId, percent }) => {
+        setPiperDownloadProgress({ voiceId, percent });
+      });
+      await refreshStoredPiperVoices();
+      onNoticeRef.current?.('Voz offline pronta para usar sem internet.');
+      return true;
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Não foi possível baixar o modelo de voz offline.';
+      onNoticeRef.current?.(message);
+      return false;
+    } finally {
+      setPiperDownloadProgress(null);
+    }
+  }, [isPiperCapable, language, refreshStoredPiperVoices]);
+
+  const clearPiperForLanguage = useCallback(async () => {
+    if (!isPiperCacheSupported()) {
+      return;
+    }
+    const voiceInfo = getPiperVoiceForLanguage(language);
+    if (engine === 'piper' && speakingNoteId) {
+      stopSpeaking();
+    }
+    await removeStoredPiperVoice(voiceInfo.voiceId);
+    await refreshStoredPiperVoices();
+    onNoticeRef.current?.('Modelo de voz offline removido do navegador.');
+  }, [
+    engine,
+    language,
+    refreshStoredPiperVoices,
+    speakingNoteId,
+    stopSpeaking,
+  ]);
+
   useEffect(() => {
     return () => {
       sessionIdRef.current += 1;
       clearTimers();
       activeUtteranceRef.current = null;
-      if (isSupported) {
+      cleanupAudioPlayback();
+      if (isBrowserSupported) {
         try {
           window.speechSynthesis.cancel();
         } catch {
@@ -507,11 +890,18 @@ export function useSpeechSynthesis({
         }
       }
     };
-  }, [clearTimers, isSupported]);
+  }, [cleanupAudioPlayback, clearTimers, isBrowserSupported]);
 
   return {
+    engine,
     isSupported,
+    isPiperCacheSupported: isPiperCacheSupported(),
     speakingNoteId,
+    preparingNoteId,
+    piperDownloadProgress,
+    storedPiperVoices,
+    preloadPiperForLanguage,
+    clearPiperForLanguage,
     speakNote,
     stopSpeaking,
     toggleSpeakNote,
