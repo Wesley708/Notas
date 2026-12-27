@@ -8,6 +8,7 @@ import {
 import {
   CloseIcon,
   HelpIcon,
+  KokoroVoiceIcon,
   LoaderIcon,
   NeuralVoiceIcon,
   PaletteIcon,
@@ -52,7 +53,7 @@ interface ChromeTabBarProps {
   isHelpOpen?: boolean;
   onOpenHelp: () => void;
   ttsEngine: TtsEngine;
-  isPiperPreparing?: boolean;
+  isTtsPreparing?: boolean;
   onToggleTtsEngine: () => void;
   onNotify?: (message: string) => void;
 }
@@ -91,7 +92,7 @@ export function ChromeTabBar({
   isHelpOpen = false,
   onOpenHelp,
   ttsEngine,
-  isPiperPreparing = false,
+  isTtsPreparing = false,
   onToggleTtsEngine,
   onNotify,
 }: ChromeTabBarProps) {
@@ -954,17 +955,21 @@ export function ChromeTabBar({
           <button
             type="button"
             data-tts-toggle="true"
-            aria-pressed={ttsEngine === 'piper'}
+            aria-pressed={ttsEngine !== 'browser'}
             onClick={onToggleTtsEngine}
             aria-label={
               ttsEngine === 'piper'
-                ? 'Modo de voz neural offline (Piper) ativo. Clique para usar o leitor do navegador.'
-                : 'Leitor do navegador ativo. Clique para usar a voz neural offline (Piper).'
+                ? 'Voz neural leve (Piper) ativa. Clique para alternar para Kokoro.'
+                : ttsEngine === 'kokoro'
+                  ? 'Voz neural expressiva (Kokoro) ativa. Clique para alternar para o leitor do navegador.'
+                  : 'Leitor do navegador ativo. Clique para alternar para Piper.'
             }
             title={
               ttsEngine === 'piper'
-                ? 'Leitura: Voz offline (Piper) · clique para alternar'
-                : 'Leitura: Leitor do navegador · clique para alternar'
+                ? 'Leitura: Piper (offline leve) · clique para alternar'
+                : ttsEngine === 'kokoro'
+                  ? 'Leitura: Kokoro (voz expressiva) · clique para alternar'
+                  : 'Leitura: Leitor do navegador · clique para alternar'
             }
             style={{
               height: `${controlHeight}px`,
@@ -973,23 +978,36 @@ export function ChromeTabBar({
                     backgroundColor: 'var(--vn-accent-soft)',
                     color: 'var(--vn-accent)',
                   }
-                : undefined),
+                : ttsEngine === 'kokoro'
+                  ? {
+                      backgroundColor: 'var(--vn-accent)',
+                      color: 'var(--vn-accent-ink)',
+                    }
+                  : undefined),
             }}
             className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[12px] font-medium transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              ttsEngine === 'piper'
-                ? ''
-                : 'bg-transparent text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
+              ttsEngine === 'browser'
+                ? 'bg-transparent text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
+                : ttsEngine === 'kokoro'
+                  ? 'font-semibold'
+                  : ''
             }`}
           >
-            {isPiperPreparing && ttsEngine === 'piper' ? (
+            {isTtsPreparing && ttsEngine !== 'browser' ? (
               <LoaderIcon className="h-4 w-4 shrink-0 animate-spin" />
             ) : ttsEngine === 'piper' ? (
               <NeuralVoiceIcon className="h-4 w-4 shrink-0" />
+            ) : ttsEngine === 'kokoro' ? (
+              <KokoroVoiceIcon className="h-4 w-4 shrink-0" />
             ) : (
               <VolumeIcon className="h-4 w-4 shrink-0" />
             )}
             <span className="hidden sm:inline">
-              {ttsEngine === 'piper' ? 'Piper' : 'Navegador'}
+              {ttsEngine === 'piper'
+                ? 'Piper'
+                : ttsEngine === 'kokoro'
+                  ? 'Kokoro'
+                  : 'Navegador'}
             </span>
           </button>
           <button

@@ -33,12 +33,16 @@ export default defineConfig(() => {
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
     optimizeDeps: {
       include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
-      exclude: ['@mintplex-labs/piper-tts-web', 'onnxruntime-web'],
+      exclude: ['@mintplex-labs/piper-tts-web', 'onnxruntime-web', 'kokoro-js'],
     },
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {
         '@': path.resolve(__dirname, '.'),
+        'kokoro-js': path.resolve(
+          __dirname,
+          'node_modules/kokoro-js/dist/kokoro.web.js',
+        ),
       },
     },
     server: {

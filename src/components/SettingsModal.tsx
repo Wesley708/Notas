@@ -4,6 +4,7 @@ import {
   CardShadowStyle,
   FontFamilyId,
   FontWeightValue,
+  KokoroPtVoice,
   Note,
   NoteFolder,
   SpeechLanguage,
@@ -23,6 +24,7 @@ import {
   exportNotesAsMarkdown,
   parseImportedBackup,
 } from '../utils/exportBackup';
+import { getKokoroVoiceForLanguage } from '../utils/kokoroTts';
 import { getPiperVoiceForLanguage } from '../utils/piperTts';
 import { formatNoteCount } from '../utils/storage';
 import {
@@ -30,6 +32,7 @@ import {
   CloseIcon,
   CopyIcon,
   DownloadIcon,
+  KokoroVoiceIcon,
   LoaderIcon,
   NeuralVoiceIcon,
   StopSquareIcon,
@@ -49,6 +52,7 @@ interface SettingsModalProps {
   onToggleSoundFeedback: () => void;
   onChangeSpeechRate: (rate: number) => void;
   onChangeTtsEngine: (engine: TtsEngine) => void;
+  onChangeKokoroVoice: (voice: KokoroPtVoice) => void;
   isTestingVoice: boolean;
   isPreparingVoiceTest: boolean;
   onToggleVoiceTest: (previewText: string) => void;
@@ -58,6 +62,11 @@ interface SettingsModalProps {
   piperDownloadPercent: number | null;
   onPreloadPiperVoice: () => void;
   onClearPiperVoice: () => void;
+  isKokoroCacheSupported: boolean;
+  isKokoroModelStored: boolean;
+  kokoroDownloadPercent: number | null;
+  onPreloadKokoroModel: () => void;
+  onClearKokoroModel: () => void;
   onToggleWakeWord: () => void;
   onChangeWakeWordPhrase: (phrase: string) => void;
   onChangeAppearance: (patch: Partial<AppearanceSettings>) => void;
@@ -355,6 +364,7 @@ export function SettingsModal({
   onToggleSoundFeedback,
   onChangeSpeechRate,
   onChangeTtsEngine,
+  onChangeKokoroVoice,
   isTestingVoice,
   isPreparingVoiceTest,
   onToggleVoiceTest,
@@ -364,6 +374,11 @@ export function SettingsModal({
   piperDownloadPercent,
   onPreloadPiperVoice,
   onClearPiperVoice,
+  isKokoroCacheSupported,
+  isKokoroModelStored,
+  kokoroDownloadPercent,
+  onPreloadKokoroModel,
+  onClearKokoroModel,
   onToggleWakeWord,
   onChangeWakeWordPhrase,
   onChangeAppearance,
@@ -732,8 +747,12 @@ export function SettingsModal({
 
   const commands = VOICE_COMMANDS[settings.language];
   const currentPiperVoice = getPiperVoiceForLanguage(settings.language);
+  const currentKokoroVoice = getKokoroVoiceForLanguage(
+    settings.language,
+    settings.kokoroVoice,
+  );
   const canSynthesize =
-    settings.ttsEngine === 'piper'
+    settings.ttsEngine === 'piper' || settings.ttsEngine === 'kokoro'
       ? typeof window !== 'undefined' &&
         typeof WebAssembly !== 'undefined' &&
         typeof Audio !== 'undefined'
@@ -1618,7 +1637,7 @@ export function SettingsModal({
                     <div
                       role="group"
                       aria-label="Modo de leitura em voz alta"
-                      className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--vn-tabbar-bg)] p-1"
+                      className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--vn-tabbar-bg)] p-1"
                     >
                       <button
                         type="button"
@@ -1644,7 +1663,33 @@ export function SettingsModal({
                         }`}
                       >
                         <NeuralVoiceIcon className="h-3.5 w-3.5 shrink-0" />
-                        Piper (Offline)
+                        Piper
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={settings.ttsEngine === 'kokoro'}
+                        onClick={() => {
+                          if (settings.ttsEngine !== 'kokoro') {
+                            onStopVoiceTest();
+                            onChangeTtsEngine('kokoro');
+                          }
+                        }}
+                        style={
+                          settings.ttsEngine === 'kokoro'
+                            ? {
+                                backgroundColor: 'var(--vn-card)',
+                                color: 'var(--vn-text)',
+                              }
+                            : undefined
+                        }
+                        className={`flex min-h-[36px] cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] transition-[background-color,color,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                          settings.ttsEngine === 'kokoro'
+                            ? 'font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.22)]'
+                            : 'font-medium text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
+                        }`}
+                      >
+                        <KokoroVoiceIcon className="h-3.5 w-3.5 shrink-0" />
+                        Kokoro
                       </button>
                       <button
                         type="button"
@@ -1719,6 +1764,124 @@ export function SettingsModal({
                           <div
                             style={{
                               width: `${piperDownloadPercent}%`,
+                              backgroundColor: 'var(--vn-accent)',
+                            }}
+                            className="h-full rounded-full transition-[width] duration-150"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {settings.ttsEngine === 'kokoro' && (
+                    <div className="vn-animate-fade-up space-y-3 rounded-xl bg-[var(--vn-card)] p-3.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <span className="block text-[13px] font-medium text-[var(--vn-text)]">
+                            {currentKokoroVoice.label}
+                          </span>
+                          <span className="mt-0.5 block text-[12px] text-[var(--vn-muted)]">
+                            {kokoroDownloadPercent !== null
+                              ? `Baixando Kokoro TTS... ${kokoroDownloadPercent}%`
+                              : isKokoroModelStored
+                                ? `Modelo salvo (${currentKokoroVoice.approxSizeLabel}) · melhor em PC ou celular forte`
+                                : `Voz expressiva (${currentKokoroVoice.approxSizeLabel} no 1º uso) · melhor em PC ou celular forte`}
+                          </span>
+                        </div>
+                        {isKokoroCacheSupported && kokoroDownloadPercent === null && (
+                          isKokoroModelStored ? (
+                            <button
+                              type="button"
+                              onClick={onClearKokoroModel}
+                              className="shrink-0 cursor-pointer rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[#3A1E20] hover:text-[#F48A8A]"
+                            >
+                              Remover
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={onPreloadKokoroModel}
+                              style={{
+                                backgroundColor: 'var(--vn-accent-soft)',
+                                color: 'var(--vn-accent)',
+                              }}
+                              className="shrink-0 cursor-pointer rounded-lg px-2.5 py-1.5 text-[12px] font-semibold transition-opacity duration-150 hover:opacity-85"
+                            >
+                              Baixar voz
+                            </button>
+                          )
+                        )}
+                      </div>
+
+                      {settings.language === 'pt-BR' && (
+                        <div>
+                          <span className="mb-1.5 block text-[12px] font-medium text-[var(--vn-muted)]">
+                            Voz em português
+                          </span>
+                          <div
+                            role="group"
+                            aria-label="Voz do Kokoro em português"
+                            className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--vn-tabbar-bg)] p-1"
+                          >
+                            <button
+                              type="button"
+                              aria-pressed={settings.kokoroVoice === 'pf_dora'}
+                              onClick={() => {
+                                if (settings.kokoroVoice !== 'pf_dora') {
+                                  onStopVoiceTest();
+                                  onChangeKokoroVoice('pf_dora');
+                                }
+                              }}
+                              style={
+                                settings.kokoroVoice === 'pf_dora'
+                                  ? {
+                                      backgroundColor: 'var(--vn-card)',
+                                      color: 'var(--vn-text)',
+                                    }
+                                  : undefined
+                              }
+                              className={`min-h-[32px] cursor-pointer rounded-lg px-2 text-[12px] transition-[background-color,color,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                                settings.kokoroVoice === 'pf_dora'
+                                  ? 'font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.22)]'
+                                  : 'font-medium text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
+                              }`}
+                            >
+                              Dora (pf_dora)
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed={settings.kokoroVoice === 'pm_alex'}
+                              onClick={() => {
+                                if (settings.kokoroVoice !== 'pm_alex') {
+                                  onStopVoiceTest();
+                                  onChangeKokoroVoice('pm_alex');
+                                }
+                              }}
+                              style={
+                                settings.kokoroVoice === 'pm_alex'
+                                  ? {
+                                      backgroundColor: 'var(--vn-card)',
+                                      color: 'var(--vn-text)',
+                                    }
+                                  : undefined
+                              }
+                              className={`min-h-[32px] cursor-pointer rounded-lg px-2 text-[12px] transition-[background-color,color,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                                settings.kokoroVoice === 'pm_alex'
+                                  ? 'font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.22)]'
+                                  : 'font-medium text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
+                              }`}
+                            >
+                              Alex (pm_alex)
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {kokoroDownloadPercent !== null && (
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--vn-tabbar-bg)]">
+                          <div
+                            style={{
+                              width: `${kokoroDownloadPercent}%`,
                               backgroundColor: 'var(--vn-accent)',
                             }}
                             className="h-full rounded-full transition-[width] duration-150"

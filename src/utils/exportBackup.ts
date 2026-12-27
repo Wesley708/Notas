@@ -1,5 +1,6 @@
 import {
   DEFAULT_SETTINGS,
+  KokoroPtVoice,
   Note,
   NoteFolder,
   NoteImage,
@@ -67,9 +68,15 @@ function sanitizeImportedSettings(raw: unknown): VozNotaSettings | undefined {
       : '';
   const wakeWordPhrase = rawWakePhrase || DEFAULT_SETTINGS.wakeWordPhrase;
   const ttsEngine: TtsEngine =
-    obj.ttsEngine === 'browser' || obj.ttsEngine === 'piper'
+    obj.ttsEngine === 'browser' ||
+    obj.ttsEngine === 'piper' ||
+    obj.ttsEngine === 'kokoro'
       ? obj.ttsEngine
       : DEFAULT_SETTINGS.ttsEngine;
+  const kokoroVoice: KokoroPtVoice =
+    obj.kokoroVoice === 'pf_dora' || obj.kokoroVoice === 'pm_alex'
+      ? obj.kokoroVoice
+      : DEFAULT_SETTINGS.kokoroVoice;
   const appearance = sanitizeAppearance(obj.appearance);
 
   return {
@@ -77,6 +84,7 @@ function sanitizeImportedSettings(raw: unknown): VozNotaSettings | undefined {
     soundFeedback,
     speechRate,
     ttsEngine,
+    kokoroVoice,
     wakeWordEnabled,
     wakeWordPhrase,
     appearance,
@@ -117,12 +125,17 @@ export function buildMarkdownBackup(
       'en-US': 'English (US)',
       'es-ES': 'Español (ES)',
     };
+    const engineLabel: Record<TtsEngine, string> = {
+      piper: 'Voz neural offline (Piper)',
+      kokoro: 'Voz neural expressiva (Kokoro-82M)',
+      browser: 'Leitor do navegador',
+    };
     lines.push('## Configurações', '');
     lines.push(`- Idioma: ${languageLabel[settings.language] ?? settings.language}`);
     lines.push(`- Sons de feedback: ${settings.soundFeedback ? 'Ativado' : 'Desativado'}`);
     lines.push(`- Velocidade da leitura: ${settings.speechRate}×`);
     lines.push(
-      `- Modo de leitura: ${settings.ttsEngine === 'piper' ? 'Voz neural offline (Piper)' : 'Leitor do navegador'}`,
+      `- Modo de leitura: ${engineLabel[settings.ttsEngine] ?? engineLabel.piper}`,
     );
     lines.push(
       `- Palavra-chave de voz: ${settings.wakeWordEnabled ? `Ativada ("${settings.wakeWordPhrase}")` : 'Desativada'}`,

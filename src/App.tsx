@@ -18,6 +18,7 @@ import { useSpeechSynthesis } from './hooks/useSpeechSynthesis';
 import {
   AppearanceSettings,
   DEFAULT_APPEARANCE,
+  KokoroPtVoice,
   Note,
   NoteFolder,
   NoteImage,
@@ -211,6 +212,7 @@ export default function App() {
     language: store.settings.language,
     rate: store.settings.speechRate,
     engine: store.settings.ttsEngine,
+    kokoroVoice: store.settings.kokoroVoice,
     onNotice: showNotice,
   });
 
@@ -2474,17 +2476,37 @@ export default function App() {
       }));
       showNotice(
         ttsEngine === 'piper'
-          ? 'Leitura: Voz neural offline (Piper).'
-          : 'Leitura: Leitor do navegador.',
+          ? 'Leitura: Piper TTS (offline leve).'
+          : ttsEngine === 'kokoro'
+            ? 'Leitura: Kokoro TTS (voz expressiva).'
+            : 'Leitura: Leitor do navegador.',
       );
     },
     [showNotice, speechSynth],
   );
 
+  const handleChangeKokoroVoice = useCallback(
+    (kokoroVoice: KokoroPtVoice) => {
+      speechSynth.stopSpeaking();
+      setStore((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          kokoroVoice,
+        },
+      }));
+    },
+    [speechSynth],
+  );
+
   const handleToggleTtsEngine = useCallback(() => {
-    handleChangeTtsEngine(
-      store.settings.ttsEngine === 'piper' ? 'browser' : 'piper',
-    );
+    const nextEngine: TtsEngine =
+      store.settings.ttsEngine === 'piper'
+        ? 'kokoro'
+        : store.settings.ttsEngine === 'kokoro'
+          ? 'browser'
+          : 'piper';
+    handleChangeTtsEngine(nextEngine);
   }, [handleChangeTtsEngine, store.settings.ttsEngine]);
 
   const handleToggleVoiceTest = useCallback(
@@ -2652,9 +2674,10 @@ export default function App() {
           setIsHelpOpen((open) => !open);
         }}
         ttsEngine={store.settings.ttsEngine}
-        isPiperPreparing={
+        isTtsPreparing={
           speechSynth.preparingNoteId !== null ||
-          speechSynth.piperDownloadProgress !== null
+          speechSynth.piperDownloadProgress !== null ||
+          speechSynth.kokoroDownloadPercent !== null
         }
         onToggleTtsEngine={handleToggleTtsEngine}
         onNotify={showNotice}
@@ -2908,6 +2931,7 @@ export default function App() {
           onToggleSoundFeedback={handleToggleSoundFeedback}
           onChangeSpeechRate={handleChangeSpeechRate}
           onChangeTtsEngine={handleChangeTtsEngine}
+          onChangeKokoroVoice={handleChangeKokoroVoice}
           isTestingVoice={speechSynth.speakingNoteId === SETTINGS_VOICE_TEST_ID}
           isPreparingVoiceTest={speechSynth.preparingNoteId === SETTINGS_VOICE_TEST_ID}
           onToggleVoiceTest={handleToggleVoiceTest}
@@ -2920,6 +2944,15 @@ export default function App() {
           }}
           onClearPiperVoice={() => {
             void speechSynth.clearPiperForLanguage();
+          }}
+          isKokoroCacheSupported={speechSynth.isKokoroCacheSupported}
+          isKokoroModelStored={speechSynth.isKokoroStored}
+          kokoroDownloadPercent={speechSynth.kokoroDownloadPercent}
+          onPreloadKokoroModel={() => {
+            void speechSynth.preloadKokoroForLanguage();
+          }}
+          onClearKokoroModel={() => {
+            void speechSynth.clearKokoroCache();
           }}
           onToggleWakeWord={handleToggleWakeWord}
           onChangeWakeWordPhrase={handleChangeWakeWordPhrase}

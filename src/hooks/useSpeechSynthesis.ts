@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { VoiceId } from '@mintplex-labs/piper-tts-web';
-import { SpeechLanguage, TtsEngine } from '../types/note';
+import { KokoroPtVoice, SpeechLanguage, TtsEngine } from '../types/note';
+import {
+  getKokoroVoiceForLanguage,
+  isKokoroCacheSupported,
+  isKokoroModelStored,
+  isKokoroSupported,
+  preloadKokoroModel,
+  removeStoredKokoroModel,
+  synthesizeKokoroChunk,
+} from '../utils/kokoroTts';
 import {
   getPiperVoiceForLanguage,
   getStoredPiperVoices,
@@ -17,6 +26,7 @@ interface UseSpeechSynthesisOptions {
   language: SpeechLanguage;
   rate?: number;
   engine?: TtsEngine;
+  kokoroVoice?: KokoroPtVoice;
   onNotice?: (message: string) => void;
 }
 
@@ -27,6 +37,7 @@ export interface PiperDownloadProgress {
 
 const MAX_BROWSER_CHUNK_LENGTH = 160;
 const MAX_PIPER_CHUNK_LENGTH = 200;
+const MAX_KOKORO_CHUNK_LENGTH = 180;
 const DESKTOP_KEEPALIVE_MS = 10000;
 const SILENT_WAV_DATA_URI =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
@@ -235,6 +246,7 @@ export function useSpeechSynthesis({
   language,
   rate = 1,
   engine = 'piper',
+  kokoroVoice = 'pf_dora',
   onNotice,
 }: UseSpeechSynthesisOptions) {
   const isBrowserSupported =
@@ -243,13 +255,23 @@ export function useSpeechSynthesis({
     typeof SpeechSynthesisUtterance !== 'undefined';
 
   const isPiperCapable = isPiperSupported();
-  const isSupported = engine === 'piper' ? isPiperCapable : isBrowserSupported;
+  const isKokoroCapable = isKokoroSupported();
+  const isSupported =
+    engine === 'piper'
+      ? isPiperCapable
+      : engine === 'kokoro'
+        ? isKokoroCapable
+        : isBrowserSupported;
 
   const [speakingNoteId, setSpeakingNoteId] = useState<string | null>(null);
   const [preparingNoteId, setPreparingNoteId] = useState<string | null>(null);
   const [piperDownloadProgress, setPiperDownloadProgress] =
     useState<PiperDownloadProgress | null>(null);
   const [storedPiperVoices, setStoredPiperVoices] = useState<VoiceId[]>([]);
+  const [kokoroDownloadPercent, setKokoroDownloadPercent] = useState<
+    number | null
+  >(null);
+  const [isKokoroStored, setIsKokoroStored] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() =>
     isBrowserSupported ? window.speechSynthesis.getVoices() : [],
   );
@@ -263,6 +285,8 @@ export function useSpeechSynthesis({
   const handoffRetryTimerRef = useRef<number | null>(null);
   const keepAliveTimerRef = useRef<number | null>(null);
   const rateRef = useRef(Math.min(2, Math.max(0.5, rate)));
+  const engineRef = useRef(engine);
+  engineRef.current = engine;
   const onNoticeRef = useRef(onNotice);
 
   useEffect(() => {
@@ -272,7 +296,7 @@ export function useSpeechSynthesis({
   useEffect(() => {
     const clamped = Math.min(2, Math.max(0.5, rate));
     rateRef.current = clamped;
-    if (audioRef.current) {
+    if (audioRef.current && engineRef.current === 'piper') {
       audioRef.current.playbackRate = clamped;
     }
   }, [rate]);
@@ -283,9 +307,16 @@ export function useSpeechSynthesis({
     return list;
   }, []);
 
+  const refreshKokoroStored = useCallback(async () => {
+    const stored = await isKokoroModelStored();
+    setIsKokoroStored(stored);
+    return stored;
+  }, []);
+
   useEffect(() => {
     void refreshStoredPiperVoices();
-  }, [refreshStoredPiperVoices]);
+    void refreshKokoroStored();
+  }, [refreshKokoroStored, refreshStoredPiperVoices]);
 
   const clearTimers = useCallback(() => {
     if (startTimerRef.current !== null) {
@@ -397,7 +428,11 @@ export function useSpeechSynthesis({
   }, [cleanupAudioPlayback, clearTimers, isBrowserSupported]);
 
   const playWavBlob = useCallback(
-    (blob: Blob, sessionId: number): Promise<void> => {
+    (
+      blob: Blob,
+      sessionId: number,
+      playbackRateOverride?: number,
+    ): Promise<void> => {
       return new Promise((resolve, reject) => {
         if (sessionIdRef.current !== sessionId) {
           resolve();
@@ -452,7 +487,7 @@ export function useSpeechSynthesis({
 
         audio.muted = false;
         audio.volume = 1;
-        audio.playbackRate = rateRef.current;
+        audio.playbackRate = playbackRateOverride ?? rateRef.current;
         if ('preservesPitch' in audio) {
           audio.preservesPitch = true;
         }
@@ -474,7 +509,7 @@ export function useSpeechSynthesis({
         }
       });
     },
-    [cleanupAudioPlayback],
+    [],
   );
 
   const speakWithBrowser = useCallback(
@@ -807,15 +842,151 @@ export function useSpeechSynthesis({
     ],
   );
 
+  const speakWithKokoro = useCallback(
+    async (noteId: string, rawText: string) => {
+      if (!isKokoroCapable) {
+        onNoticeRef.current?.(
+          'O Kokoro TTS não é suportado neste navegador.',
+        );
+        return;
+      }
+
+      const chunks = splitTextIntoSpeechChunks(
+        rawText,
+        MAX_KOKORO_CHUNK_LENGTH,
+      ).filter(hasSpeakableCharacters);
+
+      if (chunks.length === 0) {
+        onNoticeRef.current?.(
+          'Esta nota não possui texto para ler em voz alta.',
+        );
+        return;
+      }
+
+      unlockAudioElement();
+
+      const sessionId = sessionIdRef.current + 1;
+      sessionIdRef.current = sessionId;
+      clearTimers();
+      activeUtteranceRef.current = null;
+      if (isBrowserSupported) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // Ignora falha ao cancelar fala anterior
+        }
+      }
+
+      const voiceInfo = getKokoroVoiceForLanguage(language, kokoroVoice);
+      const isAlreadyCached = isKokoroStored;
+      let announcedDownload = false;
+      const targetSpeed = rateRef.current;
+
+      setSpeakingNoteId(noteId);
+      setPreparingNoteId(noteId);
+
+      const handleProgress = ({ percent }: { percent: number }) => {
+        if (sessionIdRef.current !== sessionId) {
+          return;
+        }
+        setKokoroDownloadPercent(percent);
+        if (!announcedDownload && !isAlreadyCached) {
+          announcedDownload = true;
+          onNoticeRef.current?.(
+            `Baixando Kokoro TTS (${voiceInfo.approxSizeLabel}) pela primeira vez...`,
+          );
+        }
+      };
+
+      try {
+        let nextChunkPromise: Promise<Blob | null> | null =
+          synthesizeKokoroChunk(
+            language,
+            kokoroVoice,
+            chunks[0],
+            targetSpeed,
+            handleProgress,
+          );
+
+        for (let i = 0; i < chunks.length; i += 1) {
+          if (sessionIdRef.current !== sessionId) {
+            return;
+          }
+
+          const wavBlob = await nextChunkPromise;
+          if (sessionIdRef.current !== sessionId) {
+            return;
+          }
+
+          if (i === 0) {
+            setKokoroDownloadPercent(null);
+            setPreparingNoteId(null);
+            if (!isAlreadyCached) {
+              void refreshKokoroStored();
+            }
+          }
+
+          if (i + 1 < chunks.length) {
+            nextChunkPromise = synthesizeKokoroChunk(
+              language,
+              kokoroVoice,
+              chunks[i + 1],
+              targetSpeed,
+              handleProgress,
+            );
+          } else {
+            nextChunkPromise = null;
+          }
+
+          if (!wavBlob) {
+            continue;
+          }
+
+          await playWavBlob(wavBlob, sessionId, 1);
+        }
+      } catch (err) {
+        if (sessionIdRef.current !== sessionId) {
+          return;
+        }
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Não foi possível gerar a voz do Kokoro para esta nota.';
+        onNoticeRef.current?.(message);
+      } finally {
+        if (sessionIdRef.current === sessionId) {
+          setPreparingNoteId(null);
+          setSpeakingNoteId(null);
+          setKokoroDownloadPercent(null);
+        }
+      }
+    },
+    [
+      clearTimers,
+      isBrowserSupported,
+      isKokoroCapable,
+      isKokoroStored,
+      kokoroVoice,
+      language,
+      playWavBlob,
+      refreshKokoroStored,
+      unlockAudioElement,
+    ],
+  );
+
   const speakNote = useCallback(
     (noteId: string, rawText: string, options?: { wasMicActive?: boolean }) => {
       if (engine === 'piper') {
         void speakWithPiper(noteId, rawText);
         return;
       }
+      if (engine === 'kokoro') {
+        void speakWithKokoro(noteId, rawText);
+        return;
+      }
       speakWithBrowser(noteId, rawText, options);
     },
-    [engine, speakWithBrowser, speakWithPiper],
+    [engine, speakWithBrowser, speakWithKokoro, speakWithPiper],
   );
 
   const toggleSpeakNote = useCallback(
@@ -843,7 +1014,7 @@ export function useSpeechSynthesis({
         setPiperDownloadProgress({ voiceId, percent });
       });
       await refreshStoredPiperVoices();
-      onNoticeRef.current?.('Voz offline pronta para usar sem internet.');
+      onNoticeRef.current?.('Voz Piper pronta para usar sem internet.');
       return true;
     } catch (err) {
       const message =
@@ -867,7 +1038,7 @@ export function useSpeechSynthesis({
     }
     await removeStoredPiperVoice(voiceInfo.voiceId);
     await refreshStoredPiperVoices();
-    onNoticeRef.current?.('Modelo de voz offline removido do navegador.');
+    onNoticeRef.current?.('Modelo de voz Piper removido do navegador.');
   }, [
     engine,
     language,
@@ -875,6 +1046,45 @@ export function useSpeechSynthesis({
     speakingNoteId,
     stopSpeaking,
   ]);
+
+  const preloadKokoroForLanguage = useCallback(async () => {
+    if (!isKokoroCapable) {
+      onNoticeRef.current?.(
+        'O Kokoro TTS não é suportado neste navegador.',
+      );
+      return false;
+    }
+    try {
+      setKokoroDownloadPercent(0);
+      await preloadKokoroModel(language, kokoroVoice, ({ percent }) => {
+        setKokoroDownloadPercent(percent);
+      });
+      await refreshKokoroStored();
+      onNoticeRef.current?.('Kokoro TTS pronto para usar.');
+      return true;
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Não foi possível baixar o modelo Kokoro.';
+      onNoticeRef.current?.(message);
+      return false;
+    } finally {
+      setKokoroDownloadPercent(null);
+    }
+  }, [isKokoroCapable, kokoroVoice, language, refreshKokoroStored]);
+
+  const clearKokoroCache = useCallback(async () => {
+    if (!isKokoroCacheSupported()) {
+      return;
+    }
+    if (engine === 'kokoro' && speakingNoteId) {
+      stopSpeaking();
+    }
+    await removeStoredKokoroModel();
+    await refreshKokoroStored();
+    onNoticeRef.current?.('Modelo Kokoro removido do navegador.');
+  }, [engine, refreshKokoroStored, speakingNoteId, stopSpeaking]);
 
   useEffect(() => {
     return () => {
@@ -896,12 +1106,17 @@ export function useSpeechSynthesis({
     engine,
     isSupported,
     isPiperCacheSupported: isPiperCacheSupported(),
+    isKokoroCacheSupported: isKokoroCacheSupported(),
     speakingNoteId,
     preparingNoteId,
     piperDownloadProgress,
     storedPiperVoices,
+    kokoroDownloadPercent,
+    isKokoroStored,
     preloadPiperForLanguage,
     clearPiperForLanguage,
+    preloadKokoroForLanguage,
+    clearKokoroCache,
     speakNote,
     stopSpeaking,
     toggleSpeakNote,

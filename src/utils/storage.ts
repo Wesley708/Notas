@@ -2,6 +2,7 @@ import {
   DEFAULT_APPEARANCE,
   DEFAULT_SETTINGS,
   DEFAULT_STORAGE,
+  KokoroPtVoice,
   Note,
   NoteFolder,
   NoteImage,
@@ -18,7 +19,8 @@ import {
 } from './appearance';
 
 const VALID_LANGUAGES = new Set<SpeechLanguage>(['pt-BR', 'en-US', 'es-ES']);
-const VALID_TTS_ENGINES = new Set<TtsEngine>(['browser', 'piper']);
+const VALID_TTS_ENGINES = new Set<TtsEngine>(['browser', 'piper', 'kokoro']);
+const VALID_KOKORO_PT_VOICES = new Set<KokoroPtVoice>(['pf_dora', 'pm_alex']);
 
 function sanitizeImages(raw: unknown): NoteImage[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) {
@@ -102,11 +104,18 @@ function sanitizeSettings(raw: unknown): VozNotaSettings {
       ? (candidate.ttsEngine as TtsEngine)
       : DEFAULT_SETTINGS.ttsEngine;
 
+  const kokoroVoice: KokoroPtVoice =
+    typeof candidate.kokoroVoice === 'string' &&
+    VALID_KOKORO_PT_VOICES.has(candidate.kokoroVoice as KokoroPtVoice)
+      ? (candidate.kokoroVoice as KokoroPtVoice)
+      : DEFAULT_SETTINGS.kokoroVoice;
+
   return {
     language,
     soundFeedback,
     speechRate,
     ttsEngine,
+    kokoroVoice,
     wakeWordEnabled,
     wakeWordPhrase,
     appearance: sanitizeAppearance(candidate.appearance),
