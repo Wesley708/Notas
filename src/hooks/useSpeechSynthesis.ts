@@ -12,7 +12,15 @@ import {
   removeStoredPiperVoice,
   synthesizePiperChunk,
 } from '../utils/piperTts';
-import { cleanLineForSpeech } from '../utils/speechText';
+import {
+  buildPlaybackQueueFromParagraph,
+  buildPlaybackQueueFromWord,
+  buildSpeechDocument,
+  getWordForCharIndex,
+  getWordForProgress,
+  SpeechChunk,
+  SpeechDocument,
+} from '../utils/speechChunks';
 
 interface UseSpeechSynthesisOptions {
   language: SpeechLanguage;
@@ -29,6 +37,7 @@ export interface PiperDownloadProgress {
 const MAX_BROWSER_CHUNK_LENGTH = 160;
 const MAX_PIPER_CHUNK_LENGTH = 200;
 const DESKTOP_KEEPALIVE_MS = 10000;
+const ESTIMATED_CHARS_PER_SEC = 13.8;
 const SILENT_WAV_DATA_URI =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
@@ -41,151 +50,6 @@ function isMobileSpeechDevice(): boolean {
     return true;
   }
   return navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua);
-}
-
-function cleanReadableLine(line: string): string {
-  return cleanLineForSpeech(line);
-}
-
-function splitIntoSentences(line: string): string[] {
-  const parts: string[] = [];
-  let start = 0;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (
-      (ch === '.' || ch === '!' || ch === '?' || ch === '…') &&
-      i + 1 < line.length &&
-      /\s/.test(line[i + 1])
-    ) {
-      const sentence = line.slice(start, i + 1).trim();
-      if (sentence) {
-        parts.push(sentence);
-      }
-      while (i + 1 < line.length && /\s/.test(line[i + 1])) {
-        i += 1;
-      }
-      start = i + 1;
-    }
-  }
-  const tail = line.slice(start).trim();
-  if (tail) {
-    parts.push(tail);
-  }
-  return parts.length > 0 ? parts : [line];
-}
-
-function splitLongPiece(text: string, maxLength: number): string[] {
-  const trimmed = text.trim();
-  if (!trimmed) {
-    return [];
-  }
-  if (trimmed.length <= maxLength) {
-    return [trimmed];
-  }
-
-  const result: string[] = [];
-  let remaining = trimmed;
-
-  while (remaining.length > maxLength) {
-    const slice = remaining.slice(0, maxLength + 1);
-    let splitIdx = -1;
-
-    for (
-      let i = Math.min(maxLength, slice.length - 1);
-      i >= Math.floor(maxLength * 0.4);
-      i -= 1
-    ) {
-      const ch = slice[i];
-      if (
-        (ch === '.' || ch === '!' || ch === '?' || ch === '…') &&
-        (i + 1 >= slice.length || /\s/.test(slice[i + 1]))
-      ) {
-        splitIdx = i + 1;
-        break;
-      }
-    }
-
-    if (splitIdx === -1) {
-      for (
-        let i = Math.min(maxLength, slice.length - 1);
-        i >= Math.floor(maxLength * 0.4);
-        i -= 1
-      ) {
-        const ch = slice[i];
-        if (
-          (ch === ',' || ch === ';' || ch === ':' || ch === '—' || ch === '–') &&
-          (i + 1 >= slice.length || /\s/.test(slice[i + 1]))
-        ) {
-          splitIdx = i + 1;
-          break;
-        }
-      }
-    }
-
-    if (splitIdx === -1) {
-      const lastSpace = slice.lastIndexOf(' ', maxLength);
-      splitIdx = lastSpace > 0 ? lastSpace : maxLength;
-    }
-
-    const chunk = remaining.slice(0, splitIdx).trim();
-    if (chunk) {
-      result.push(chunk);
-    }
-    remaining = remaining.slice(splitIdx).trim();
-  }
-
-  if (remaining) {
-    result.push(remaining);
-  }
-  return result;
-}
-
-function splitTextIntoSpeechChunks(
-  rawText: string,
-  maxLength = MAX_BROWSER_CHUNK_LENGTH,
-): string[] {
-  const lines = rawText
-    .replace(/\r\n/g, '\n')
-    .split('\n')
-    .map(cleanReadableLine)
-    .filter(Boolean);
-
-  if (lines.length === 0) {
-    return [];
-  }
-
-  const chunks: string[] = [];
-
-  for (const line of lines) {
-    const sentences = splitIntoSentences(line);
-    let current = '';
-
-    for (const sentence of sentences) {
-      if (sentence.length > maxLength) {
-        if (current) {
-          chunks.push(current);
-          current = '';
-        }
-        chunks.push(...splitLongPiece(sentence, maxLength));
-        continue;
-      }
-
-      if (!current) {
-        current = sentence;
-      } else if (current.length + 1 + sentence.length <= maxLength) {
-        current = `${current} ${sentence}`;
-      } else {
-        chunks.push(current);
-        current = sentence;
-      }
-    }
-
-    if (current) {
-      chunks.push(current);
-    }
-  }
-
-  return chunks.filter(hasSpeakableCharacters);
 }
 
 function pickBestVoice(
@@ -226,6 +90,20 @@ function pickBestVoice(
   return undefined;
 }
 
+function computeOverallProgress(
+  doc: SpeechDocument,
+  activeWordIndex: number | null,
+): number {
+  if (doc.allWords.length === 0 || activeWordIndex === null) {
+    return 0;
+  }
+  const lastIdx = doc.allWords.length - 1;
+  if (lastIdx <= 0) {
+    return 1;
+  }
+  return Math.min(1, Math.max(0, activeWordIndex / lastIdx));
+}
+
 export function useSpeechSynthesis({
   language,
   rate = 1,
@@ -242,6 +120,15 @@ export function useSpeechSynthesis({
 
   const [speakingNoteId, setSpeakingNoteId] = useState<string | null>(null);
   const [preparingNoteId, setPreparingNoteId] = useState<string | null>(null);
+  const [isPaused, setIsPaused] = useState(false);
+  const [activeDocument, setActiveDocument] = useState<SpeechDocument | null>(
+    null,
+  );
+  const [activeWordIndex, setActiveWordIndex] = useState<number | null>(null);
+  const [activeWordLabel, setActiveWordLabel] = useState('');
+  const [activeParagraphIndex, setActiveParagraphIndex] = useState(0);
+  const [totalParagraphs, setTotalParagraphs] = useState(0);
+  const [overallProgress, setOverallProgress] = useState(0);
   const [piperDownloadProgress, setPiperDownloadProgress] =
     useState<PiperDownloadProgress | null>(null);
   const [storedPiperVoices, setStoredPiperVoices] = useState<VoiceId[]>([]);
@@ -253,14 +140,26 @@ export function useSpeechSynthesis({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
   const activeAudioDoneRef = useRef<(() => void) | null>(null);
+  const pauseGateRef = useRef<(() => void) | null>(null);
   const sessionIdRef = useRef(0);
   const startTimerRef = useRef<number | null>(null);
   const handoffRetryTimerRef = useRef<number | null>(null);
   const keepAliveTimerRef = useRef<number | null>(null);
+  const wordTrackTimerRef = useRef<number | null>(null);
+
+  const speakingNoteIdRef = useRef<string | null>(null);
+  const activeRawTextRef = useRef<string>('');
+  const activeDocRef = useRef<SpeechDocument | null>(null);
+  const activeWordIndexRef = useRef<number | null>(null);
+  const activeParagraphIndexRef = useRef(0);
+  const isPausedRef = useRef(false);
   const rateRef = useRef(Math.min(2, Math.max(0.5, rate)));
+  const prevRateRef = useRef(rateRef.current);
   const engineRef = useRef(engine);
   engineRef.current = engine;
   const onNoticeRef = useRef(onNotice);
+
+  const browserRestartAtCurrentRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     onNoticeRef.current = onNotice;
@@ -268,9 +167,22 @@ export function useSpeechSynthesis({
 
   useEffect(() => {
     const clamped = Math.min(2, Math.max(0.5, rate));
+    const changed = Math.abs(clamped - prevRateRef.current) > 0.005;
+    prevRateRef.current = clamped;
     rateRef.current = clamped;
+
     if (audioRef.current && engineRef.current === 'piper') {
       audioRef.current.playbackRate = clamped;
+    }
+
+    // No leitor do navegador, mudamos a velocidade imediatamente reiniciando da palavra atual
+    if (
+      changed &&
+      engineRef.current === 'browser' &&
+      speakingNoteIdRef.current &&
+      !isPausedRef.current
+    ) {
+      browserRestartAtCurrentRef.current?.();
     }
   }, [rate]);
 
@@ -283,6 +195,13 @@ export function useSpeechSynthesis({
   useEffect(() => {
     void refreshStoredPiperVoices();
   }, [refreshStoredPiperVoices]);
+
+  const clearWordTracker = useCallback(() => {
+    if (wordTrackTimerRef.current !== null) {
+      window.clearInterval(wordTrackTimerRef.current);
+      wordTrackTimerRef.current = null;
+    }
+  }, []);
 
   const clearTimers = useCallback(() => {
     if (startTimerRef.current !== null) {
@@ -297,9 +216,54 @@ export function useSpeechSynthesis({
       window.clearInterval(keepAliveTimerRef.current);
       keepAliveTimerRef.current = null;
     }
+    clearWordTracker();
+  }, [clearWordTracker]);
+
+  const resetPlaybackState = useCallback(() => {
+    speakingNoteIdRef.current = null;
+    activeRawTextRef.current = '';
+    activeDocRef.current = null;
+    activeWordIndexRef.current = null;
+    activeParagraphIndexRef.current = 0;
+    isPausedRef.current = false;
+    setPreparingNoteId(null);
+    setSpeakingNoteId(null);
+    setIsPaused(false);
+    setActiveDocument(null);
+    setActiveWordIndex(null);
+    setActiveWordLabel('');
+    setActiveParagraphIndex(0);
+    setTotalParagraphs(0);
+    setOverallProgress(0);
+  }, []);
+
+  const setActiveWord = useCallback(
+    (doc: SpeechDocument, wordIndex: number, paragraphIndex: number) => {
+      if (activeWordIndexRef.current !== wordIndex) {
+        activeWordIndexRef.current = wordIndex;
+        setActiveWordIndex(wordIndex);
+        const token = doc.allWords[wordIndex];
+        setActiveWordLabel(
+          token?.speakable || token?.raw?.trim() || '',
+        );
+        setOverallProgress(computeOverallProgress(doc, wordIndex));
+      }
+      if (activeParagraphIndexRef.current !== paragraphIndex) {
+        activeParagraphIndexRef.current = paragraphIndex;
+        setActiveParagraphIndex(paragraphIndex);
+      }
+    },
+    [],
+  );
+
+  const releasePauseGate = useCallback(() => {
+    const fn = pauseGateRef.current;
+    pauseGateRef.current = null;
+    fn?.();
   }, []);
 
   const cleanupAudioPlayback = useCallback(() => {
+    releasePauseGate();
     const audio = audioRef.current;
     if (audio) {
       audio.onended = null;
@@ -323,7 +287,7 @@ export function useSpeechSynthesis({
     const resolvePending = activeAudioDoneRef.current;
     activeAudioDoneRef.current = null;
     resolvePending?.();
-  }, []);
+  }, [releasePauseGate]);
 
   const unlockAudioElement = useCallback(() => {
     if (typeof Audio === 'undefined') {
@@ -389,14 +353,15 @@ export function useSpeechSynthesis({
         // Ignora erro caso o motor de fala já esteja parado
       }
     }
-    setPreparingNoteId(null);
-    setSpeakingNoteId(null);
-  }, [cleanupAudioPlayback, clearTimers, isBrowserSupported]);
+    resetPlaybackState();
+  }, [cleanupAudioPlayback, clearTimers, isBrowserSupported, resetPlaybackState]);
 
-  const playWavBlob = useCallback(
+  const playWavBlobWithTracking = useCallback(
     (
       blob: Blob,
       sessionId: number,
+      doc: SpeechDocument,
+      chunk: SpeechChunk,
       playbackRateOverride?: number,
     ): Promise<void> => {
       return new Promise((resolve, reject) => {
@@ -409,6 +374,7 @@ export function useSpeechSynthesis({
         audioRef.current = audio;
         audio.onended = null;
         audio.onerror = null;
+        clearWordTracker();
         if (activeObjectUrlRef.current) {
           URL.revokeObjectURL(activeObjectUrlRef.current);
           activeObjectUrlRef.current = null;
@@ -425,12 +391,18 @@ export function useSpeechSynthesis({
         const objectUrl = URL.createObjectURL(blob);
         activeObjectUrlRef.current = objectUrl;
 
+        const firstWord = chunk.words[0];
+        if (firstWord) {
+          setActiveWord(doc, firstWord.index, chunk.paragraphIndex);
+        }
+
         let settled = false;
         const finish = (err?: Error) => {
           if (settled) {
             return;
           }
           settled = true;
+          clearWordTracker();
           activeAudioDoneRef.current = null;
           audio.onended = null;
           audio.onerror = null;
@@ -459,6 +431,22 @@ export function useSpeechSynthesis({
         }
         audio.src = objectUrl;
 
+        // Acompanha audio.currentTime / audio.duration para destacar cada palavra em tempo real
+        wordTrackTimerRef.current = window.setInterval(() => {
+          if (sessionIdRef.current !== sessionId) {
+            clearWordTracker();
+            return;
+          }
+          if (audio.paused || !Number.isFinite(audio.duration) || audio.duration <= 0) {
+            return;
+          }
+          const progress = Math.min(1, Math.max(0, audio.currentTime / audio.duration));
+          const token = getWordForProgress(chunk, progress);
+          if (token) {
+            setActiveWord(doc, token.index, chunk.paragraphIndex);
+          }
+        }, 45);
+
         const playPromise = audio.play();
         if (playPromise && typeof playPromise.catch === 'function') {
           playPromise.catch((err: unknown) => {
@@ -475,11 +463,20 @@ export function useSpeechSynthesis({
         }
       });
     },
-    [],
+    [clearWordTracker, setActiveWord],
   );
 
   const speakWithBrowser = useCallback(
-    (noteId: string, rawText: string, options?: { wasMicActive?: boolean }) => {
+    (
+      noteId: string,
+      rawText: string,
+      options?: {
+        wasMicActive?: boolean;
+        startWordIndex?: number;
+        startParagraphIndex?: number;
+        existingDoc?: SpeechDocument;
+      },
+    ) => {
       if (!isBrowserSupported) {
         onNoticeRef.current?.(
           'A leitura pelo navegador não é suportada neste aparelho.',
@@ -487,8 +484,24 @@ export function useSpeechSynthesis({
         return;
       }
 
-      const chunks = splitTextIntoSpeechChunks(rawText, MAX_BROWSER_CHUNK_LENGTH);
-      if (chunks.length === 0) {
+      const doc =
+        options?.existingDoc ??
+        buildSpeechDocument(rawText, MAX_BROWSER_CHUNK_LENGTH);
+      if (doc.chunks.length === 0) {
+        onNoticeRef.current?.(
+          'Esta nota não possui texto para ler em voz alta.',
+        );
+        return;
+      }
+
+      const queue =
+        options?.startParagraphIndex !== undefined
+          ? buildPlaybackQueueFromParagraph(doc, options.startParagraphIndex)
+          : options?.startWordIndex !== undefined
+            ? buildPlaybackQueueFromWord(doc, options.startWordIndex)
+            : doc.chunks;
+
+      if (queue.length === 0) {
         onNoticeRef.current?.(
           'Esta nota não possui texto para ler em voz alta.',
         );
@@ -500,7 +513,6 @@ export function useSpeechSynthesis({
       clearTimers();
       cleanupAudioPlayback();
       activeUtteranceRef.current = null;
-      setPreparingNoteId(null);
 
       let hadActiveSpeech = false;
       try {
@@ -518,11 +530,24 @@ export function useSpeechSynthesis({
       const availableVoices =
         voices.length > 0 ? voices : window.speechSynthesis.getVoices();
       const matchedVoice = pickBestVoice(availableVoices, language);
-      const clampedRate = rateRef.current;
       const wasMicActive = Boolean(options?.wasMicActive);
       let retriedAfterMicHandoff = false;
 
+      speakingNoteIdRef.current = noteId;
+      activeRawTextRef.current = rawText;
+      activeDocRef.current = doc;
+      isPausedRef.current = false;
+
+      setPreparingNoteId(null);
       setSpeakingNoteId(noteId);
+      setIsPaused(false);
+      setActiveDocument(doc);
+      setTotalParagraphs(doc.totalParagraphs);
+
+      const initialWord = queue[0]?.words[0];
+      if (initialWord) {
+        setActiveWord(doc, initialWord.index, queue[0].paragraphIndex);
+      }
 
       const finishSession = () => {
         if (sessionIdRef.current !== sessionId) {
@@ -530,7 +555,7 @@ export function useSpeechSynthesis({
         }
         clearTimers();
         activeUtteranceRef.current = null;
-        setSpeakingNoteId(null);
+        resetPlaybackState();
       };
 
       const startKeepAlive = () => {
@@ -556,32 +581,97 @@ export function useSpeechSynthesis({
         }, DESKTOP_KEEPALIVE_MS);
       };
 
-      const speakChunk = (index: number) => {
-        if (sessionIdRef.current !== sessionId) {
+      const speakChunk = (queueIdx: number) => {
+        if (sessionIdRef.current !== sessionId || isPausedRef.current) {
           return;
         }
-        const chunkText = chunks[index];
-        if (!chunkText) {
-          finishSession();
+        const chunk = queue[queueIdx];
+        if (!chunk || !hasSpeakableCharacters(chunk.text)) {
+          if (queueIdx + 1 < queue.length) {
+            speakChunk(queueIdx + 1);
+          } else {
+            finishSession();
+          }
           return;
         }
 
-        const utterance = new SpeechSynthesisUtterance(chunkText);
+        clearWordTracker();
+        const utterance = new SpeechSynthesisUtterance(chunk.text);
         utterance.lang = language;
-        utterance.rate = clampedRate;
+        utterance.rate = rateRef.current;
         if (matchedVoice) {
           utterance.voice = matchedVoice;
         }
 
         activeUtteranceRef.current = utterance;
 
+        const firstWord = chunk.words[0];
+        if (firstWord) {
+          setActiveWord(doc, firstWord.index, chunk.paragraphIndex);
+        }
+
         let chunkStarted = false;
+        let sawBoundary = false;
+        let startedAtMs = Date.now();
+        const estimatedMs = Math.max(
+          350,
+          (chunk.text.length / (ESTIMATED_CHARS_PER_SEC * Math.max(0.5, rateRef.current))) *
+            1000,
+        );
+
+        const startFallbackWordTimer = () => {
+          clearWordTracker();
+          startedAtMs = Date.now();
+          wordTrackTimerRef.current = window.setInterval(() => {
+            if (
+              sessionIdRef.current !== sessionId ||
+              activeUtteranceRef.current !== utterance ||
+              isPausedRef.current
+            ) {
+              clearWordTracker();
+              return;
+            }
+            if (sawBoundary) {
+              clearWordTracker();
+              return;
+            }
+            const elapsed = Date.now() - startedAtMs;
+            const progress = Math.min(0.99, Math.max(0, elapsed / estimatedMs));
+            const token = getWordForProgress(chunk, progress);
+            if (token) {
+              setActiveWord(doc, token.index, chunk.paragraphIndex);
+            }
+          }, 60);
+        };
+
+        utterance.onboundary = (event: SpeechSynthesisEvent) => {
+          if (
+            sessionIdRef.current !== sessionId ||
+            activeUtteranceRef.current !== utterance ||
+            isPausedRef.current
+          ) {
+            return;
+          }
+          if (event.name && event.name !== 'word') {
+            return;
+          }
+          if (typeof event.charIndex === 'number') {
+            sawBoundary = true;
+            clearWordTracker();
+            const token = getWordForCharIndex(chunk, event.charIndex);
+            if (token) {
+              setActiveWord(doc, token.index, chunk.paragraphIndex);
+            }
+          }
+        };
+
         utterance.onstart = () => {
           chunkStarted = true;
           if (handoffRetryTimerRef.current !== null) {
             window.clearTimeout(handoffRetryTimerRef.current);
             handoffRetryTimerRef.current = null;
           }
+          startFallbackWordTimer();
         };
 
         utterance.onend = () => {
@@ -591,11 +681,15 @@ export function useSpeechSynthesis({
           ) {
             return;
           }
-          if (index + 1 >= chunks.length) {
+          clearWordTracker();
+          if (isPausedRef.current) {
+            return;
+          }
+          if (queueIdx + 1 >= queue.length) {
             finishSession();
             return;
           }
-          speakChunk(index + 1);
+          speakChunk(queueIdx + 1);
         };
 
         utterance.onerror = (event) => {
@@ -605,7 +699,11 @@ export function useSpeechSynthesis({
           ) {
             return;
           }
-          if (index === 0 && wasMicActive && !retriedAfterMicHandoff) {
+          clearWordTracker();
+          if (isPausedRef.current) {
+            return;
+          }
+          if (queueIdx === 0 && wasMicActive && !retriedAfterMicHandoff) {
             retriedAfterMicHandoff = true;
             if (handoffRetryTimerRef.current !== null) {
               window.clearTimeout(handoffRetryTimerRef.current);
@@ -630,7 +728,7 @@ export function useSpeechSynthesis({
           }
           window.speechSynthesis.speak(utterance);
 
-          if (index === 0 && wasMicActive && !retriedAfterMicHandoff) {
+          if (queueIdx === 0 && wasMicActive && !retriedAfterMicHandoff) {
             handoffRetryTimerRef.current = window.setTimeout(() => {
               handoffRetryTimerRef.current = null;
               if (
@@ -673,11 +771,28 @@ export function useSpeechSynthesis({
         speakChunk(0);
       }
     },
-    [cleanupAudioPlayback, clearTimers, isBrowserSupported, language, voices],
+    [
+      cleanupAudioPlayback,
+      clearTimers,
+      clearWordTracker,
+      isBrowserSupported,
+      language,
+      resetPlaybackState,
+      setActiveWord,
+      voices,
+    ],
   );
 
   const speakWithPiper = useCallback(
-    async (noteId: string, rawText: string) => {
+    async (
+      noteId: string,
+      rawText: string,
+      options?: {
+        startWordIndex?: number;
+        startParagraphIndex?: number;
+        existingDoc?: SpeechDocument;
+      },
+    ) => {
       if (!isPiperCapable) {
         onNoticeRef.current?.(
           'A voz neural offline não é suportada neste navegador.',
@@ -685,12 +800,24 @@ export function useSpeechSynthesis({
         return;
       }
 
-      const chunks = splitTextIntoSpeechChunks(
-        rawText,
-        MAX_PIPER_CHUNK_LENGTH,
-      ).filter(hasSpeakableCharacters);
+      const doc =
+        options?.existingDoc ??
+        buildSpeechDocument(rawText, MAX_PIPER_CHUNK_LENGTH);
+      if (doc.chunks.length === 0) {
+        onNoticeRef.current?.(
+          'Esta nota não possui texto para ler em voz alta.',
+        );
+        return;
+      }
 
-      if (chunks.length === 0) {
+      const queue =
+        options?.startParagraphIndex !== undefined
+          ? buildPlaybackQueueFromParagraph(doc, options.startParagraphIndex)
+          : options?.startWordIndex !== undefined
+            ? buildPlaybackQueueFromWord(doc, options.startWordIndex)
+            : doc.chunks;
+
+      if (queue.length === 0) {
         onNoticeRef.current?.(
           'Esta nota não possui texto para ler em voz alta.',
         );
@@ -703,6 +830,7 @@ export function useSpeechSynthesis({
       const sessionId = sessionIdRef.current + 1;
       sessionIdRef.current = sessionId;
       clearTimers();
+      releasePauseGate();
       activeUtteranceRef.current = null;
       if (isBrowserSupported) {
         try {
@@ -715,10 +843,22 @@ export function useSpeechSynthesis({
       const voiceInfo = getPiperVoiceForLanguage(language);
       const isAlreadyCached = storedPiperVoices.includes(voiceInfo.voiceId);
       let announcedDownload = false;
-      let lastNotifiedPct = -1;
+
+      speakingNoteIdRef.current = noteId;
+      activeRawTextRef.current = rawText;
+      activeDocRef.current = doc;
+      isPausedRef.current = false;
 
       setSpeakingNoteId(noteId);
       setPreparingNoteId(noteId);
+      setIsPaused(false);
+      setActiveDocument(doc);
+      setTotalParagraphs(doc.totalParagraphs);
+
+      const initialWord = queue[0]?.words[0];
+      if (initialWord) {
+        setActiveWord(doc, initialWord.index, queue[0].paragraphIndex);
+      }
 
       const handleProgress: PiperProgressHandler = ({
         voiceId,
@@ -734,16 +874,21 @@ export function useSpeechSynthesis({
             `Baixando voz offline (${voiceInfo.approxSizeLabel}) pela primeira vez...`,
           );
         }
-        if (percent - lastNotifiedPct >= 25 && percent < 100) {
-          lastNotifiedPct = percent;
+      };
+
+      const waitIfPaused = async () => {
+        while (isPausedRef.current && sessionIdRef.current === sessionId) {
+          await new Promise<void>((resolve) => {
+            pauseGateRef.current = resolve;
+          });
         }
       };
 
       try {
         let nextChunkPromise: Promise<Blob | null> | null =
-          synthesizePiperChunk(voiceInfo.voiceId, chunks[0], handleProgress);
+          synthesizePiperChunk(voiceInfo.voiceId, queue[0].text, handleProgress);
 
-        for (let i = 0; i < chunks.length; i += 1) {
+        for (let i = 0; i < queue.length; i += 1) {
           if (sessionIdRef.current !== sessionId) {
             return;
           }
@@ -761,10 +906,10 @@ export function useSpeechSynthesis({
             }
           }
 
-          if (i + 1 < chunks.length) {
+          if (i + 1 < queue.length) {
             nextChunkPromise = synthesizePiperChunk(
               voiceInfo.voiceId,
-              chunks[i + 1],
+              queue[i + 1].text,
               handleProgress,
             );
           } else {
@@ -775,7 +920,12 @@ export function useSpeechSynthesis({
             continue;
           }
 
-          await playWavBlob(wavBlob, sessionId);
+          await waitIfPaused();
+          if (sessionIdRef.current !== sessionId) {
+            return;
+          }
+
+          await playWavBlobWithTracking(wavBlob, sessionId, doc, queue[i]);
         }
       } catch (err) {
         if (sessionIdRef.current !== sessionId) {
@@ -788,11 +938,10 @@ export function useSpeechSynthesis({
         onNoticeRef.current?.(message);
       } finally {
         if (sessionIdRef.current === sessionId) {
-          setPreparingNoteId(null);
-          setSpeakingNoteId(null);
           setPiperDownloadProgress((current) =>
             current?.voiceId === voiceInfo.voiceId ? null : current,
           );
+          resetPlaybackState();
         }
       }
     },
@@ -801,23 +950,51 @@ export function useSpeechSynthesis({
       isBrowserSupported,
       isPiperCapable,
       language,
-      playWavBlob,
+      playWavBlobWithTracking,
       refreshStoredPiperVoices,
+      releasePauseGate,
+      resetPlaybackState,
+      setActiveWord,
       storedPiperVoices,
       unlockAudioElement,
     ],
   );
 
   const speakNote = useCallback(
-    (noteId: string, rawText: string, options?: { wasMicActive?: boolean }) => {
+    (
+      noteId: string,
+      rawText: string,
+      options?: {
+        wasMicActive?: boolean;
+        startWordIndex?: number;
+        startParagraphIndex?: number;
+        existingDoc?: SpeechDocument;
+      },
+    ) => {
       if (engine === 'piper') {
-        void speakWithPiper(noteId, rawText);
+        void speakWithPiper(noteId, rawText, options);
         return;
       }
       speakWithBrowser(noteId, rawText, options);
     },
     [engine, speakWithBrowser, speakWithPiper],
   );
+
+  useEffect(() => {
+    browserRestartAtCurrentRef.current = () => {
+      const noteId = speakingNoteIdRef.current;
+      const rawText = activeRawTextRef.current;
+      const doc = activeDocRef.current;
+      const wordIdx = activeWordIndexRef.current ?? 0;
+      if (!noteId || !rawText || !doc) {
+        return;
+      }
+      speakWithBrowser(noteId, rawText, {
+        startWordIndex: wordIdx,
+        existingDoc: doc,
+      });
+    };
+  }, [speakWithBrowser]);
 
   const toggleSpeakNote = useCallback(
     (noteId: string, rawText: string, options?: { wasMicActive?: boolean }) => {
@@ -829,6 +1006,197 @@ export function useSpeechSynthesis({
     },
     [speakNote, speakingNoteId, stopSpeaking],
   );
+
+  const pauseSpeaking = useCallback(() => {
+    if (!speakingNoteIdRef.current || isPausedRef.current) {
+      return;
+    }
+    isPausedRef.current = true;
+    setIsPaused(true);
+
+    if (engineRef.current === 'piper') {
+      const audio = audioRef.current;
+      if (audio) {
+        try {
+          audio.pause();
+        } catch {
+          // Ignora erro ao pausar áudio
+        }
+      }
+      return;
+    }
+
+    // No leitor do navegador, cancelamos a utterance mantendo a palavra atual congelada
+    // para evitar travamentos do speechSynthesis.pause() no Android Chrome.
+    clearTimers();
+    activeUtteranceRef.current = null;
+    if (isBrowserSupported) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignora erro ao cancelar
+      }
+    }
+  }, [clearTimers, isBrowserSupported]);
+
+  const resumeSpeaking = useCallback(() => {
+    const noteId = speakingNoteIdRef.current;
+    if (!noteId || !isPausedRef.current) {
+      return;
+    }
+
+    if (engineRef.current === 'piper') {
+      isPausedRef.current = false;
+      setIsPaused(false);
+      releasePauseGate();
+      const audio = audioRef.current;
+      if (audio && audio.src && activeObjectUrlRef.current) {
+        audio.playbackRate = rateRef.current;
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => {
+            onNoticeRef.current?.(
+              'Toque novamente para retomar a reprodução do áudio.',
+            );
+          });
+        }
+      }
+      return;
+    }
+
+    const rawText = activeRawTextRef.current;
+    const doc = activeDocRef.current;
+    const wordIdx = activeWordIndexRef.current ?? 0;
+    speakWithBrowser(noteId, rawText, {
+      startWordIndex: wordIdx,
+      existingDoc: doc ?? undefined,
+    });
+  }, [releasePauseGate, speakWithBrowser]);
+
+  const togglePauseSpeaking = useCallback(() => {
+    if (!speakingNoteIdRef.current) {
+      return;
+    }
+    if (isPausedRef.current) {
+      resumeSpeaking();
+    } else {
+      pauseSpeaking();
+    }
+  }, [pauseSpeaking, resumeSpeaking]);
+
+  const seekToWord = useCallback(
+    (noteId: string, rawText: string, wordIndex: number) => {
+      const sameNote = speakingNoteIdRef.current === noteId;
+      const existingDoc =
+        sameNote && activeDocRef.current ? activeDocRef.current : undefined;
+      const doc =
+        existingDoc ??
+        buildSpeechDocument(
+          rawText,
+          engine === 'piper' ? MAX_PIPER_CHUNK_LENGTH : MAX_BROWSER_CHUNK_LENGTH,
+        );
+      const targetWord = doc.allWords.find(
+        (word) => word.index >= wordIndex && word.speakable.length > 0,
+      );
+      if (!targetWord) {
+        return;
+      }
+
+      if (isPausedRef.current && sameNote) {
+        // Se estiver pausado, apenas move o marca-texto e aguarda retomar dali
+        setActiveWord(doc, targetWord.index, targetWord.paragraphIndex);
+        if (engineRef.current === 'piper') {
+          // Prepara o novo ponto quando o usuário der Play
+          sessionIdRef.current += 1;
+          clearTimers();
+          cleanupAudioPlayback();
+          activeRawTextRef.current = rawText;
+          activeDocRef.current = doc;
+          // Na próxima retomada iniciamos da nova palavra em vez do áudio antigo
+        }
+        return;
+      }
+
+      speakNote(noteId, rawText, {
+        startWordIndex: targetWord.index,
+        existingDoc: doc,
+      });
+    },
+    [cleanupAudioPlayback, clearTimers, engine, setActiveWord, speakNote],
+  );
+
+  // Se o Piper foi pausado + movido via seek/skip (sem objeto de áudio ativo), retoma do wordIndex novo
+  const smartResumeSpeaking = useCallback(() => {
+    const noteId = speakingNoteIdRef.current;
+    if (!noteId || !isPausedRef.current) {
+      return;
+    }
+    if (
+      engineRef.current === 'piper' &&
+      (!audioRef.current || !audioRef.current.src || !activeObjectUrlRef.current)
+    ) {
+      const rawText = activeRawTextRef.current;
+      const doc = activeDocRef.current;
+      const wordIdx = activeWordIndexRef.current ?? 0;
+      void speakWithPiper(noteId, rawText, {
+        startWordIndex: wordIdx,
+        existingDoc: doc ?? undefined,
+      });
+      return;
+    }
+    resumeSpeaking();
+  }, [resumeSpeaking, speakWithPiper]);
+
+  const smartTogglePauseSpeaking = useCallback(() => {
+    if (!speakingNoteIdRef.current) {
+      return;
+    }
+    if (isPausedRef.current) {
+      smartResumeSpeaking();
+    } else {
+      pauseSpeaking();
+    }
+  }, [pauseSpeaking, smartResumeSpeaking]);
+
+  const skipToParagraph = useCallback(
+    (delta: number) => {
+      const noteId = speakingNoteIdRef.current;
+      const rawText = activeRawTextRef.current;
+      const doc = activeDocRef.current;
+      if (!noteId || !rawText || !doc || doc.totalParagraphs === 0) {
+        return;
+      }
+      const nextIdx = Math.max(
+        0,
+        Math.min(doc.totalParagraphs - 1, activeParagraphIndexRef.current + delta),
+      );
+      const firstWordIdx = doc.paragraphFirstWordIndex[nextIdx] ?? 0;
+
+      if (isPausedRef.current) {
+        setActiveWord(doc, firstWordIdx, nextIdx);
+        if (engineRef.current === 'piper') {
+          sessionIdRef.current += 1;
+          clearTimers();
+          cleanupAudioPlayback();
+        }
+        return;
+      }
+
+      speakNote(noteId, rawText, {
+        startParagraphIndex: nextIdx,
+        existingDoc: doc,
+      });
+    },
+    [cleanupAudioPlayback, clearTimers, setActiveWord, speakNote],
+  );
+
+  const skipToPrevParagraph = useCallback(() => {
+    skipToParagraph(-1);
+  }, [skipToParagraph]);
+
+  const skipToNextParagraph = useCallback(() => {
+    skipToParagraph(1);
+  }, [skipToParagraph]);
 
   const preloadPiperForLanguage = useCallback(async () => {
     if (!isPiperCapable) {
@@ -899,6 +1267,13 @@ export function useSpeechSynthesis({
     isPiperCacheSupported: isPiperCacheSupported(),
     speakingNoteId,
     preparingNoteId,
+    isPaused,
+    activeDocument,
+    activeWordIndex,
+    activeWordLabel,
+    activeParagraphIndex,
+    totalParagraphs,
+    overallProgress,
     piperDownloadProgress,
     storedPiperVoices,
     preloadPiperForLanguage,
@@ -906,5 +1281,11 @@ export function useSpeechSynthesis({
     speakNote,
     stopSpeaking,
     toggleSpeakNote,
+    pauseSpeaking,
+    resumeSpeaking: smartResumeSpeaking,
+    togglePauseSpeaking: smartTogglePauseSpeaking,
+    seekToWord,
+    skipToPrevParagraph,
+    skipToNextParagraph,
   };
 }

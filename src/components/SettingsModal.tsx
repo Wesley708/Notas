@@ -7,7 +7,6 @@ import {
   Note,
   NoteFolder,
   SpeechLanguage,
-  SttEngine,
   TimestampPosition,
   TtsEngine,
   VozNotaSettings,
@@ -25,7 +24,6 @@ import {
   parseImportedBackup,
 } from '../utils/exportBackup';
 import { getPiperVoiceForLanguage } from '../utils/piperTts';
-import { getVoskModelForLanguage } from '../utils/voskStt';
 import { formatNoteCount } from '../utils/storage';
 import {
   ChevronDownIcon,
@@ -33,9 +31,7 @@ import {
   CopyIcon,
   DownloadIcon,
   LoaderIcon,
-  MicIcon,
   NeuralVoiceIcon,
-  OfflineMicIcon,
   StopSquareIcon,
   TrashIcon,
   VolumeIcon,
@@ -52,12 +48,6 @@ interface SettingsModalProps {
   onChangeLanguage: (language: SpeechLanguage) => void;
   onToggleSoundFeedback: () => void;
   onChangeSpeechRate: (rate: number) => void;
-  onChangeSttEngine: (engine: SttEngine) => void;
-  isVoskCacheSupported: boolean;
-  isCurrentVoskModelStored: boolean;
-  isVoskLoading: boolean;
-  onPreloadVoskModel: () => void;
-  onClearVoskModel: () => void;
   onChangeTtsEngine: (engine: TtsEngine) => void;
   isTestingVoice: boolean;
   isPreparingVoiceTest: boolean;
@@ -364,12 +354,6 @@ export function SettingsModal({
   onChangeLanguage,
   onToggleSoundFeedback,
   onChangeSpeechRate,
-  onChangeSttEngine,
-  isVoskCacheSupported,
-  isCurrentVoskModelStored,
-  isVoskLoading,
-  onPreloadVoskModel,
-  onClearVoskModel,
   onChangeTtsEngine,
   isTestingVoice,
   isPreparingVoiceTest,
@@ -748,7 +732,6 @@ export function SettingsModal({
 
   const commands = VOICE_COMMANDS[settings.language];
   const currentPiperVoice = getPiperVoiceForLanguage(settings.language);
-  const currentVoskModel = getVoskModelForLanguage(settings.language);
   const canSynthesize =
     settings.ttsEngine === 'piper'
       ? typeof window !== 'undefined' &&
@@ -1623,119 +1606,6 @@ export function SettingsModal({
                       <p className="mt-1.5 text-[12px] text-[var(--vn-muted)]">
                         Ex.: diga “{settings.wakeWordPhrase}” para começar e “salvar nota” ao terminar.
                       </p>
-                    </div>
-                  )}
-                </section>
-
-                <section className="space-y-3 border-t border-[var(--vn-border-subtle)] pt-5">
-                  <div>
-                    <span className="mb-2 block text-[13px] font-medium text-[var(--vn-text)]">
-                      Modo de escuta (microfone)
-                    </span>
-                    <div
-                      role="group"
-                      aria-label="Modo de escuta do microfone"
-                      className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--vn-tabbar-bg)] p-1"
-                    >
-                      <button
-                        type="button"
-                        aria-pressed={settings.sttEngine === 'vosk'}
-                        onClick={() => {
-                          if (settings.sttEngine !== 'vosk') {
-                            onChangeSttEngine('vosk');
-                          }
-                        }}
-                        style={
-                          settings.sttEngine === 'vosk'
-                            ? {
-                                backgroundColor: 'var(--vn-card)',
-                                color: 'var(--vn-text)',
-                              }
-                            : undefined
-                        }
-                        className={`flex min-h-[36px] cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] transition-[background-color,color,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                          settings.sttEngine === 'vosk'
-                            ? 'font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.22)]'
-                            : 'font-medium text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
-                        }`}
-                      >
-                        <OfflineMicIcon className="h-3.5 w-3.5 shrink-0" />
-                        Vosk (Offline)
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={settings.sttEngine === 'browser'}
-                        onClick={() => {
-                          if (settings.sttEngine !== 'browser') {
-                            onChangeSttEngine('browser');
-                          }
-                        }}
-                        style={
-                          settings.sttEngine === 'browser'
-                            ? {
-                                backgroundColor: 'var(--vn-card)',
-                                color: 'var(--vn-text)',
-                              }
-                            : undefined
-                        }
-                        className={`flex min-h-[36px] cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] transition-[background-color,color,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                          settings.sttEngine === 'browser'
-                            ? 'font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.22)]'
-                            : 'font-medium text-[var(--vn-muted)] hover:text-[var(--vn-text)]'
-                        }`}
-                      >
-                        <MicIcon className="h-3.5 w-3.5 shrink-0" />
-                        Navegador
-                      </button>
-                    </div>
-                  </div>
-
-                  {settings.sttEngine === 'vosk' && (
-                    <div className="vn-animate-fade-up rounded-xl bg-[var(--vn-card)] p-3.5">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <span className="block text-[13px] font-medium text-[var(--vn-text)]">
-                            {currentVoskModel.label}
-                          </span>
-                          <span className="mt-0.5 block text-[12px] text-[var(--vn-muted)]">
-                            {isVoskLoading
-                              ? isCurrentVoskModelStored
-                                ? 'Iniciando modelo offline...'
-                                : `Baixando modelo offline (${currentVoskModel.approxSizeLabel})...`
-                              : isCurrentVoskModelStored
-                                ? 'Modelo salvo no aparelho · funciona sem internet'
-                                : `Baixa no 1º uso (${currentVoskModel.approxSizeLabel}) e fica salvo offline`}
-                          </span>
-                        </div>
-                        {isVoskLoading ? (
-                          <LoaderIcon
-                            style={{ color: 'var(--vn-accent)' }}
-                            className="h-4 w-4 shrink-0 animate-spin"
-                          />
-                        ) : isVoskCacheSupported ? (
-                          isCurrentVoskModelStored ? (
-                            <button
-                              type="button"
-                              onClick={onClearVoskModel}
-                              className="shrink-0 cursor-pointer rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-[var(--vn-muted)] transition-colors duration-150 hover:bg-[#3A1E20] hover:text-[#F48A8A]"
-                            >
-                              Remover
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={onPreloadVoskModel}
-                              style={{
-                                backgroundColor: 'var(--vn-accent-soft)',
-                                color: 'var(--vn-accent)',
-                              }}
-                              className="shrink-0 cursor-pointer rounded-lg px-2.5 py-1.5 text-[12px] font-semibold transition-opacity duration-150 hover:opacity-85"
-                            >
-                              Baixar modelo
-                            </button>
-                          )
-                        ) : null}
-                      </div>
                     </div>
                   )}
                 </section>

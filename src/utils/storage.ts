@@ -7,7 +7,6 @@ import {
   NoteImage,
   SpeechLanguage,
   STORAGE_KEY,
-  SttEngine,
   TtsEngine,
   VozNotaSettings,
   VozNotaStorage,
@@ -20,7 +19,6 @@ import {
 
 const VALID_LANGUAGES = new Set<SpeechLanguage>(['pt-BR', 'en-US', 'es-ES']);
 const VALID_TTS_ENGINES = new Set<TtsEngine>(['browser', 'piper']);
-const VALID_STT_ENGINES = new Set<SttEngine>(['browser', 'vosk']);
 
 function sanitizeImages(raw: unknown): NoteImage[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) {
@@ -104,18 +102,11 @@ function sanitizeSettings(raw: unknown): VozNotaSettings {
       ? (candidate.ttsEngine as TtsEngine)
       : DEFAULT_SETTINGS.ttsEngine;
 
-  const sttEngine: SttEngine =
-    typeof candidate.sttEngine === 'string' &&
-    VALID_STT_ENGINES.has(candidate.sttEngine as SttEngine)
-      ? (candidate.sttEngine as SttEngine)
-      : DEFAULT_SETTINGS.sttEngine;
-
   return {
     language,
     soundFeedback,
     speechRate,
     ttsEngine,
-    sttEngine,
     wakeWordEnabled,
     wakeWordPhrase,
     appearance: sanitizeAppearance(candidate.appearance),

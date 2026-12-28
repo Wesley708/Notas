@@ -11,6 +11,7 @@ import { NoteCard } from './components/NoteCard';
 import { QuickCaptureDock } from './components/QuickCaptureDock';
 import { SelectionActionBar } from './components/SelectionActionBar';
 import { SettingsModal } from './components/SettingsModal';
+import { SpeechPlayerBar } from './components/SpeechPlayerBar';
 import { UndoDeleteToast } from './components/UndoDeleteToast';
 import { useAudioVisualizer } from './hooks/useAudioVisualizer';
 import { useSpeechRecognition } from './hooks/useSpeechRecognition';
@@ -22,14 +23,12 @@ import {
   NoteFolder,
   NoteImage,
   SpeechLanguage,
-  SttEngine,
   TabIconId,
   TtsEngine,
   VozNotaStorage,
 } from './types/note';
 import { getAppearanceCssVars } from './utils/appearance';
 import { getPiperVoiceForLanguage } from './utils/piperTts';
-import { getVoskModelForLanguage } from './utils/voskStt';
 import {
   dataUrlOrRemoteToBlob,
   extractClipboardImages,
@@ -56,6 +55,7 @@ import {
 
 const LONG_PRESS_THRESHOLD_MS = 320;
 const SETTINGS_VOICE_TEST_ID = '__settings_voice_test__';
+const READER_SPEED_STEPS = [0.85, 1, 1.25, 1.5, 1.75];
 
 export default function App() {
   const [store, setStore] = useState<VozNotaStorage>(() => loadStorage());
@@ -202,20 +202,12 @@ export default function App() {
 
   const speech = useSpeechRecognition({
     language: store.settings.language,
-    engine: store.settings.sttEngine,
     wakeWordPhrase: store.settings.wakeWordPhrase,
     onNotice: showNotice,
     onVoiceCommand: handleVoiceCommandProxy,
     onWakeWordTriggered: handleWakeWordTriggeredProxy,
     onStandbyDeleteCommand: handleStandbyDeleteProxy,
   });
-
-  const activeVoskModel = getVoskModelForLanguage(store.settings.language);
-  const isCurrentVoskModelStored = speech.storedVoskModels.includes(
-    activeVoskModel.modelId,
-  );
-  const canUseSpeechWithoutNetwork =
-    store.settings.sttEngine === 'vosk' && isCurrentVoskModelStored;
 
   const speechSynth = useSpeechSynthesis({
     language: store.settings.language,
@@ -1581,7 +1573,7 @@ export default function App() {
       !dictatingNoteId &&
       !speechSynth.speakingNoteId &&
       isPageVisible &&
-      (isOnline || canUseSpeechWithoutNetwork) &&
+      isOnline &&
       !isStandbyBlocked;
 
     if (shouldStandby) {
@@ -1590,7 +1582,6 @@ export default function App() {
       stopSpeechStandby();
     }
   }, [
-    canUseSpeechWithoutNetwork,
     dictatingNoteId,
     hasPendingVoiceDraft,
     isEditingVoiceDraft,
@@ -2438,7 +2429,7 @@ export default function App() {
         !dictatingNoteId &&
         !speechSynth.speakingNoteId &&
         isPageVisible &&
-        (isOnline || canUseSpeechWithoutNetwork)
+        isOnline
       ) {
         speech.startStandby({ fromUserGesture: true });
       }
@@ -2473,6 +2464,14 @@ export default function App() {
     }));
   }, []);
 
+  const handleCycleSpeechSpeed = useCallback(() => {
+    const current = store.settings.speechRate;
+    const next =
+      READER_SPEED_STEPS.find((step) => step > current + 0.02) ??
+      READER_SPEED_STEPS[0];
+    handleChangeSpeechRate(next);
+  }, [handleChangeSpeechRate, store.settings.speechRate]);
+
   const handleChangeTtsEngine = useCallback(
     (ttsEngine: TtsEngine) => {
       speechSynth.stopSpeaking();
@@ -2497,32 +2496,6 @@ export default function App() {
       store.settings.ttsEngine === 'piper' ? 'browser' : 'piper',
     );
   }, [handleChangeTtsEngine, store.settings.ttsEngine]);
-
-  const handleChangeSttEngine = useCallback(
-    (sttEngine: SttEngine) => {
-      speech.cancel();
-      speech.clearStandbyBlock();
-      setStore((prev) => ({
-        ...prev,
-        settings: {
-          ...prev.settings,
-          sttEngine,
-        },
-      }));
-      showNotice(
-        sttEngine === 'vosk'
-          ? 'Escuta: Vosk offline (WebAssembly).'
-          : 'Escuta: Reconhecimento do navegador.',
-      );
-    },
-    [showNotice, speech],
-  );
-
-  const handleToggleSttEngine = useCallback(() => {
-    handleChangeSttEngine(
-      store.settings.sttEngine === 'vosk' ? 'browser' : 'vosk',
-    );
-  }, [handleChangeSttEngine, store.settings.sttEngine]);
 
   const handleToggleVoiceTest = useCallback(
     (previewText: string) => {
@@ -2688,9 +2661,6 @@ export default function App() {
           setIsSettingsOpen(false);
           setIsHelpOpen((open) => !open);
         }}
-        sttEngine={store.settings.sttEngine}
-        isVoskLoading={speech.isVoskLoading}
-        onToggleSttEngine={handleToggleSttEngine}
         ttsEngine={store.settings.ttsEngine}
         isTtsPreparing={
           speechSynth.preparingNoteId !== null ||
@@ -2801,7 +2771,22 @@ export default function App() {
                         dropTarget?.id === note.id ? dropTarget.position : null
                       }
                       isSpeaking={speechSynth.speakingNoteId === note.id}
+                      isSpeechPaused={
+                        speechSynth.speakingNoteId === note.id &&
+                        speechSynth.isPaused
+                      }
                       isPreparingSpeech={speechSynth.preparingNoteId === note.id}
+                      speechDocument={
+                        speechSynth.speakingNoteId === note.id
+                          ? speechSynth.activeDocument
+                          : null
+                      }
+                      activeWordIndex={
+                        speechSynth.speakingNoteId === note.id
+                          ? speechSynth.activeWordIndex
+                          : null
+                      }
+                      activeParagraphIndex={speechSynth.activeParagraphIndex}
                       isDictating={dictatingNoteId === note.id}
                       dictationInterimText={
                         dictatingNoteId === note.id ? speech.interimText : ''
@@ -2826,9 +2811,16 @@ export default function App() {
                         }
                         speechSynth.toggleSpeakNote(
                           id,
-                          formatChecklistForSpeech(text),
+                          text,
                           wasStandby ? { wasMicActive: true } : undefined,
                         );
+                      }}
+                      onSeekToWord={(id, text, wordIndex) => {
+                        const wasStandby = speech.isStandby;
+                        if (wasStandby) {
+                          speech.stopStandby();
+                        }
+                        speechSynth.seekToWord(id, text, wordIndex);
                       }}
                       onToggleDictate={handleToggleDictateNote}
                       onCopyError={showNotice}
@@ -2899,6 +2891,27 @@ export default function App() {
           style={{ backgroundColor: 'var(--vn-bg)' }}
           className="w-full shrink-0"
         >
+          <SpeechPlayerBar
+            visible={
+              speechSynth.speakingNoteId !== null &&
+              speechSynth.speakingNoteId !== SETTINGS_VOICE_TEST_ID
+            }
+            isPreparing={
+              speechSynth.preparingNoteId !== null &&
+              speechSynth.preparingNoteId !== SETTINGS_VOICE_TEST_ID
+            }
+            isPaused={speechSynth.isPaused}
+            activeParagraphIndex={speechSynth.activeParagraphIndex}
+            totalParagraphs={speechSynth.totalParagraphs}
+            overallProgress={speechSynth.overallProgress}
+            speechRate={store.settings.speechRate}
+            activeWordLabel={speechSynth.activeWordLabel}
+            onTogglePause={speechSynth.togglePauseSpeaking}
+            onPrevParagraph={speechSynth.skipToPrevParagraph}
+            onNextParagraph={speechSynth.skipToNextParagraph}
+            onCycleSpeed={handleCycleSpeechSpeed}
+            onStop={speechSynth.stopSpeaking}
+          />
           <QuickCaptureDock
             appearance={store.settings.appearance}
             draftText={draftText}
@@ -2947,16 +2960,6 @@ export default function App() {
           onChangeLanguage={handleChangeLanguage}
           onToggleSoundFeedback={handleToggleSoundFeedback}
           onChangeSpeechRate={handleChangeSpeechRate}
-          onChangeSttEngine={handleChangeSttEngine}
-          isVoskCacheSupported={speech.isVoskCacheSupported}
-          isCurrentVoskModelStored={isCurrentVoskModelStored}
-          isVoskLoading={speech.isVoskLoading}
-          onPreloadVoskModel={() => {
-            void speech.preloadVoskForLanguage();
-          }}
-          onClearVoskModel={() => {
-            void speech.clearVoskForLanguage();
-          }}
           onChangeTtsEngine={handleChangeTtsEngine}
           isTestingVoice={speechSynth.speakingNoteId === SETTINGS_VOICE_TEST_ID}
           isPreparingVoiceTest={speechSynth.preparingNoteId === SETTINGS_VOICE_TEST_ID}

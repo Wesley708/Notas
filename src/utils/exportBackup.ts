@@ -4,7 +4,6 @@ import {
   NoteFolder,
   NoteImage,
   SpeechLanguage,
-  SttEngine,
   TtsEngine,
   VozNotaSettings,
 } from '../types/note';
@@ -71,10 +70,6 @@ function sanitizeImportedSettings(raw: unknown): VozNotaSettings | undefined {
     obj.ttsEngine === 'browser' || obj.ttsEngine === 'piper'
       ? obj.ttsEngine
       : DEFAULT_SETTINGS.ttsEngine;
-  const sttEngine: SttEngine =
-    obj.sttEngine === 'browser' || obj.sttEngine === 'vosk'
-      ? obj.sttEngine
-      : DEFAULT_SETTINGS.sttEngine;
   const appearance = sanitizeAppearance(obj.appearance);
 
   return {
@@ -82,7 +77,6 @@ function sanitizeImportedSettings(raw: unknown): VozNotaSettings | undefined {
     soundFeedback,
     speechRate,
     ttsEngine,
-    sttEngine,
     wakeWordEnabled,
     wakeWordPhrase,
     appearance,
@@ -127,19 +121,12 @@ export function buildMarkdownBackup(
       piper: 'Voz neural offline (Piper)',
       browser: 'Leitor do navegador',
     };
-    const sttLabel: Record<SttEngine, string> = {
-      vosk: 'Vosk offline (WebAssembly)',
-      browser: 'Navegador (Web Speech API)',
-    };
     lines.push('## Configurações', '');
     lines.push(`- Idioma: ${languageLabel[settings.language] ?? settings.language}`);
     lines.push(`- Sons de feedback: ${settings.soundFeedback ? 'Ativado' : 'Desativado'}`);
     lines.push(`- Velocidade da leitura: ${settings.speechRate}×`);
     lines.push(
       `- Modo de leitura: ${engineLabel[settings.ttsEngine] ?? engineLabel.piper}`,
-    );
-    lines.push(
-      `- Modo de escuta: ${sttLabel[settings.sttEngine] ?? sttLabel.vosk}`,
     );
     lines.push(
       `- Palavra-chave de voz: ${settings.wakeWordEnabled ? `Ativada ("${settings.wakeWordPhrase}")` : 'Desativada'}`,

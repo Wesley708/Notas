@@ -28,6 +28,7 @@ import {
   formatNoteDate,
   getHighlightSegments,
 } from '../utils/storage';
+import { SpeechDocument } from '../utils/speechChunks';
 import {
   CheckIcon,
   ChecklistIcon,
@@ -58,7 +59,11 @@ interface NoteCardProps {
   isDragged?: boolean;
   dropPosition?: 'before' | 'after' | null;
   isSpeaking?: boolean;
+  isSpeechPaused?: boolean;
   isPreparingSpeech?: boolean;
+  speechDocument?: SpeechDocument | null;
+  activeWordIndex?: number | null;
+  activeParagraphIndex?: number;
   isDictating?: boolean;
   dictationInterimText?: string;
   isSelectionMode?: boolean;
@@ -71,6 +76,7 @@ interface NoteCardProps {
   onTagClick: (tag: string) => void;
   onPreviewImage: (image: NoteImage) => void;
   onToggleSpeak?: (id: string, text: string) => void;
+  onSeekToWord?: (id: string, text: string, wordIndex: number) => void;
   onToggleDictate?: (id: string, currentText: string) => void;
   onCopyError?: (message: string) => void;
   onDragStartNote?: (id: string) => void;
@@ -142,7 +148,11 @@ export function NoteCard({
   isDragged = false,
   dropPosition = null,
   isSpeaking = false,
+  isSpeechPaused = false,
   isPreparingSpeech = false,
+  speechDocument = null,
+  activeWordIndex = null,
+  activeParagraphIndex = 0,
   isDictating = false,
   dictationInterimText = '',
   isSelectionMode = false,
@@ -155,6 +165,7 @@ export function NoteCard({
   onTagClick,
   onPreviewImage,
   onToggleSpeak,
+  onSeekToWord,
   onToggleDictate,
   onCopyError,
   onDragStartNote,
@@ -187,6 +198,7 @@ export function NoteCard({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const checklistInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const activeWordRef = useRef<HTMLElement | null>(null);
 
   const noteImages = note.images ?? [];
   const hasNoteImages = noteImages.length > 0;
@@ -221,6 +233,12 @@ export function NoteCard({
     lineHeightPx * MAX_COLLAPSED_LINES + 4,
   );
   const showSearchHighlight = searchQuery.trim().length > 0 && !isFocused;
+  const showSpeechHighlight =
+    isSpeaking &&
+    Boolean(speechDocument) &&
+    !isFocused &&
+    !isDictating &&
+    !isRawEdit;
   const shouldCollapse =
     isLongNote &&
     !isExpanded &&
@@ -228,7 +246,25 @@ export function NoteCard({
     !isRawEdit &&
     editingChecklistLine === null &&
     !isDictating &&
-    !showSearchHighlight;
+    !showSearchHighlight &&
+    !isSpeaking;
+
+  // Mantém a palavra destacada visível acima do player de leitura sem trepidação
+  useEffect(() => {
+    if (!showSpeechHighlight || activeWordIndex === null) {
+      return;
+    }
+    const el = activeWordRef.current;
+    if (!el) {
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    const viewHeight =
+      window.innerHeight || document.documentElement.clientHeight;
+    if (rect.top < 84 || rect.bottom > viewHeight - 170) {
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  }, [activeWordIndex, showSpeechHighlight]);
 
   // Ajusta automaticamente a altura do textarea e detecta notas com mais de 10 linhas
   const autoResizeTextarea = useCallback(() => {
@@ -347,7 +383,7 @@ export function NoteCard({
       return;
     }
     const target = event.target as HTMLElement | null;
-    if (target?.closest('button, a, img')) {
+    if (target?.closest('button, a, img, [data-speech-word="true"]')) {
       return;
     }
     const touch = event.touches[0];
@@ -394,7 +430,7 @@ export function NoteCard({
       return;
     }
     const target = event.target as HTMLElement | null;
-    if (target?.closest('button, a')) {
+    if (target?.closest('button, a, [data-speech-word="true"]')) {
       return;
     }
     onToggleSelect(note.id);
@@ -797,6 +833,110 @@ export function NoteCard({
     fontWeight: appearance.fontWeight,
   };
 
+  const renderSpeechLine = (
+    displayText: string,
+    lineIndex: number,
+    textOffsetStart = 0,
+  ) => {
+    const lineTokens = (speechDocument?.wordsByLine[lineIndex] ?? []).filter(
+      (token) => token.start >= textOffsetStart,
+    );
+    if (lineTokens.length === 0) {
+      return displayText || '\u00A0';
+    }
+
+    const nodes: React.ReactNode[] = [];
+    let cursor = 0;
+
+    for (const token of lineTokens) {
+      const localStart = token.start - textOffsetStart;
+      const localEnd = token.end - textOffsetStart;
+      if (localStart > cursor) {
+        nodes.push(
+          <span key={`sp-g-${lineIndex}-${cursor}`}>
+            {displayText.slice(cursor, localStart)}
+          </span>,
+        );
+      }
+
+      const rawSlice = displayText.slice(localStart, localEnd);
+      if (!token.speakable) {
+        nodes.push(
+          <span key={`sp-p-${token.index}`}>{rawSlice}</span>,
+        );
+      } else if (token.index === activeWordIndex) {
+        nodes.push(
+          <mark
+            key={`sp-w-${token.index}`}
+            ref={activeWordRef}
+            data-speech-word="true"
+            onClick={(event) => {
+              event.stopPropagation();
+              onSeekToWord?.(note.id, draftText, token.index);
+            }}
+            style={{
+              backgroundColor: 'var(--vn-accent)',
+              color: 'var(--vn-accent-ink)',
+              boxShadow: '0 0 0 1px var(--vn-accent)',
+            }}
+            className={`cursor-pointer rounded-[4px] px-[1px] -mx-[1px] transition-opacity duration-100 ${
+              isSpeechPaused ? 'opacity-80' : 'opacity-100'
+            }`}
+          >
+            {rawSlice}
+          </mark>,
+        );
+      } else {
+        nodes.push(
+          <span
+            key={`sp-w-${token.index}`}
+            data-speech-word="true"
+            role="button"
+            tabIndex={0}
+            title="Tocar para ler daqui"
+            onClick={(event) => {
+              event.stopPropagation();
+              onSeekToWord?.(note.id, draftText, token.index);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                event.stopPropagation();
+                onSeekToWord?.(note.id, draftText, token.index);
+              }
+            }}
+            className="cursor-pointer rounded-[3px] transition-colors duration-100 hover:bg-[var(--vn-accent-soft)] hover:text-[var(--vn-text)]"
+          >
+            {rawSlice}
+          </span>,
+        );
+      }
+
+      cursor = localEnd;
+    }
+
+    if (cursor < displayText.length) {
+      nodes.push(
+        <span key={`sp-end-${lineIndex}-${cursor}`}>
+          {displayText.slice(cursor)}
+        </span>,
+      );
+    }
+
+    return nodes;
+  };
+
+  const isLineActiveParagraph = (lineIndex: number) => {
+    if (!showSpeechHighlight || !speechDocument) {
+      return false;
+    }
+    const lineTokens = speechDocument.wordsByLine[lineIndex];
+    return (
+      Boolean(lineTokens && lineTokens.length > 0) &&
+      lineTokens[0].paragraphIndex === activeParagraphIndex
+    );
+  };
+
   return (
     <article
       ref={cardRef}
@@ -822,7 +962,7 @@ export function NoteCard({
         borderWidth: `${appearance.cardBorderWidth}px`,
         borderStyle: isDragged ? 'dashed' : 'solid',
         borderColor:
-          isSelected || isFocused || isDragged || isDictating
+          isSelected || isFocused || isDragged || isDictating || isSpeaking
             ? 'var(--vn-accent)'
             : 'var(--vn-border)',
         backgroundColor: isSelected
@@ -1279,49 +1419,96 @@ export function NoteCard({
                   if (!line.trim()) {
                     return <div key={`empty-${lineIdx}`} className="h-2" />;
                   }
+                  const activeLine = isLineActiveParagraph(lineIdx);
                   return (
                     <div
                       key={`plain-${lineIdx}`}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => {
-                        setIsRawEdit(true);
-                        setIsFocused(true);
-                        window.setTimeout(() => {
-                          const el = textareaRef.current;
-                          if (el) {
-                            el.focus();
-                            el.setSelectionRange(el.value.length, el.value.length);
-                          }
-                        }, 0);
+                      role={showSpeechHighlight ? undefined : 'button'}
+                      tabIndex={showSpeechHighlight ? undefined : 0}
+                      onClick={
+                        showSpeechHighlight
+                          ? undefined
+                          : () => {
+                              setIsRawEdit(true);
+                              setIsFocused(true);
+                              window.setTimeout(() => {
+                                const el = textareaRef.current;
+                                if (el) {
+                                  el.focus();
+                                  el.setSelectionRange(
+                                    el.value.length,
+                                    el.value.length,
+                                  );
+                                }
+                              }, 0);
+                            }
+                      }
+                      onKeyDown={
+                        showSpeechHighlight
+                          ? undefined
+                          : (event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                setIsRawEdit(true);
+                                setIsFocused(true);
+                                window.setTimeout(
+                                  () => textareaRef.current?.focus(),
+                                  0,
+                                );
+                              }
+                            }
+                      }
+                      style={{
+                        ...textStyle,
+                        color: 'var(--vn-text)',
+                        ...(activeLine
+                          ? {
+                              backgroundColor:
+                                'color-mix(in srgb, var(--vn-accent) 10%, transparent)',
+                            }
+                          : undefined),
                       }}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                          event.preventDefault();
-                          setIsRawEdit(true);
-                          setIsFocused(true);
-                          window.setTimeout(() => textareaRef.current?.focus(), 0);
-                        }
-                      }}
-                      style={{ ...textStyle, color: 'var(--vn-text)' }}
-                      className="cursor-text whitespace-pre-wrap break-words py-0.5"
+                      className={`whitespace-pre-wrap break-words py-0.5 ${
+                        showSpeechHighlight
+                          ? 'rounded-md px-1.5 -mx-1.5 transition-colors duration-150'
+                          : 'cursor-text'
+                      }`}
                     >
-                      {showSearchHighlight
-                        ? renderHighlightedPiece(
-                            line,
-                            searchQuery,
-                            `hl-${note.id}-${lineIdx}`,
-                          )
-                        : line}
+                      {showSpeechHighlight
+                        ? renderSpeechLine(line, lineIdx, 0)
+                        : showSearchHighlight
+                          ? renderHighlightedPiece(
+                              line,
+                              searchQuery,
+                              `hl-${note.id}-${lineIdx}`,
+                            )
+                          : line}
                     </div>
                   );
                 }
 
                 const isEditingLine = editingChecklistLine === lineIdx;
+                const activeChecklistLine = isLineActiveParagraph(lineIdx);
+                const checklistContentStart = Math.max(
+                  0,
+                  line.length - item.text.length,
+                );
                 return (
                   <div
                     key={`chk-${lineIdx}`}
-                    className="group/item flex items-start gap-2.5 rounded-md py-0.5 pr-1 transition-colors duration-100 hover:bg-[var(--vn-surface-alt)]/35"
+                    style={
+                      activeChecklistLine
+                        ? {
+                            backgroundColor:
+                              'color-mix(in srgb, var(--vn-accent) 10%, transparent)',
+                          }
+                        : undefined
+                    }
+                    className={`group/item flex items-start gap-2.5 rounded-md py-0.5 pr-1 transition-colors duration-100 ${
+                      activeChecklistLine
+                        ? 'px-1.5 -mx-1.5'
+                        : 'hover:bg-[var(--vn-surface-alt)]/35'
+                    }`}
                   >
                     <button
                       type="button"
@@ -1404,30 +1591,50 @@ export function NoteCard({
                       />
                     ) : (
                       <div
-                        role="button"
-                        tabIndex={0}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          handleStartEditChecklistLine(lineIdx, item.text);
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault();
-                            handleStartEditChecklistLine(lineIdx, item.text);
-                          }
-                        }}
+                        role={showSpeechHighlight ? undefined : 'button'}
+                        tabIndex={showSpeechHighlight ? undefined : 0}
+                        onClick={
+                          showSpeechHighlight
+                            ? undefined
+                            : (event) => {
+                                event.stopPropagation();
+                                handleStartEditChecklistLine(
+                                  lineIdx,
+                                  item.text,
+                                );
+                              }
+                        }
+                        onKeyDown={
+                          showSpeechHighlight
+                            ? undefined
+                            : (event) => {
+                                if (event.key === 'Enter' || event.key === ' ') {
+                                  event.preventDefault();
+                                  handleStartEditChecklistLine(
+                                    lineIdx,
+                                    item.text,
+                                  );
+                                }
+                              }
+                        }
                         style={{
                           ...textStyle,
                           color: item.checked
                             ? 'var(--vn-muted)'
                             : 'var(--vn-text)',
                         }}
-                        className={`min-w-0 flex-1 cursor-text break-words ${
-                          item.checked ? 'line-through opacity-60' : ''
-                        }`}
+                        className={`min-w-0 flex-1 break-words ${
+                          showSpeechHighlight ? '' : 'cursor-text'
+                        } ${item.checked ? 'line-through opacity-60' : ''}`}
                       >
                         {item.text ? (
-                          showSearchHighlight ? (
+                          showSpeechHighlight ? (
+                            renderSpeechLine(
+                              item.text,
+                              lineIdx,
+                              checklistContentStart,
+                            )
+                          ) : showSearchHighlight ? (
                             renderHighlightedPiece(
                               item.text,
                               searchQuery,
@@ -1507,6 +1714,35 @@ export function NoteCard({
               />
             )}
           </div>
+        ) : showSpeechHighlight && speechDocument ? (
+          <div
+            style={{ ...textStyle, color: 'var(--vn-text)' }}
+            className="whitespace-pre-wrap break-words py-0.5"
+          >
+            {draftText.split('\n').map((line, lineIdx) => {
+              const activeLine = isLineActiveParagraph(lineIdx);
+              return (
+                <div
+                  key={`sp-line-${lineIdx}`}
+                  style={
+                    activeLine
+                      ? {
+                          backgroundColor:
+                            'color-mix(in srgb, var(--vn-accent) 10%, transparent)',
+                        }
+                      : undefined
+                  }
+                  className={
+                    activeLine
+                      ? 'rounded-md px-1.5 -mx-1.5 transition-colors duration-150'
+                      : 'transition-colors duration-150'
+                  }
+                >
+                  {renderSpeechLine(line, lineIdx, 0)}
+                </div>
+              );
+            })}
+          </div>
         ) : showSearchHighlight ? (
           <div
             role="button"
@@ -1568,7 +1804,11 @@ export function NoteCard({
           </div>
         )}
 
-        {isLongNote && !isDictating && !showSearchHighlight && !isFocused && (
+        {isLongNote &&
+          !isDictating &&
+          !showSearchHighlight &&
+          !isFocused &&
+          !isSpeaking && (
           <button
             type="button"
             aria-expanded={isExpanded}

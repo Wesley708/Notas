@@ -800,24 +800,30 @@ export function LoaderIcon(props: IconProps) {
   );
 }
 
-export function OfflineMicIcon(props: IconProps) {
+export function SkipBackIcon(props: IconProps) {
   return (
     <svg
       viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.75}
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      fill="currentColor"
       aria-hidden="true"
       {...props}
     >
-      <rect x="7" y="3" width="6" height="11" rx="3" />
-      <path d="M3.5 11a6.5 6.5 0 0 0 13 0" />
-      <path d="M10 17.5v3.5" />
-      <path d="M7 21h6" />
-      <path d="M19 4v4" />
-      <path d="M17 6h4" />
+      <rect x="5" y="5" width="2.4" height="14" rx="1" />
+      <path d="M18.5 5.6v12.8a1 1 0 0 1-1.56.83l-8.8-6.4a1 1 0 0 1 0-1.66l8.8-6.4a1 1 0 0 1 1.56.83Z" />
+    </svg>
+  );
+}
+
+export function SkipForwardIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      {...props}
+    >
+      <rect x="16.6" y="5" width="2.4" height="14" rx="1" />
+      <path d="M5.5 5.6v12.8a1 1 0 0 0 1.56.83l8.8-6.4a1 1 0 0 0 0-1.66l-8.8-6.4a1 1 0 0 0-1.56.83Z" />
     </svg>
   );
 }

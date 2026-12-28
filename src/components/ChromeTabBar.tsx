@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppearanceSettings,
   NoteFolder,
-  SttEngine,
   TabIconId,
   TtsEngine,
 } from '../types/note';
@@ -10,9 +9,7 @@ import {
   CloseIcon,
   HelpIcon,
   LoaderIcon,
-  MicIcon,
   NeuralVoiceIcon,
-  OfflineMicIcon,
   PaletteIcon,
   PlusIcon,
   SettingsIcon,
@@ -54,9 +51,6 @@ interface ChromeTabBarProps {
   onOpenSettings: () => void;
   isHelpOpen?: boolean;
   onOpenHelp: () => void;
-  sttEngine: SttEngine;
-  isVoskLoading?: boolean;
-  onToggleSttEngine: () => void;
   ttsEngine: TtsEngine;
   isTtsPreparing?: boolean;
   onToggleTtsEngine: () => void;
@@ -96,9 +90,6 @@ export function ChromeTabBar({
   onOpenSettings,
   isHelpOpen = false,
   onOpenHelp,
-  sttEngine,
-  isVoskLoading = false,
-  onToggleSttEngine,
   ttsEngine,
   isTtsPreparing = false,
   onToggleTtsEngine,
@@ -960,47 +951,6 @@ export function ChromeTabBar({
             heightPx={controlHeight}
             onUnavailable={onNotify}
           />
-          <button
-            type="button"
-            data-stt-toggle="true"
-            aria-pressed={sttEngine === 'vosk'}
-            onClick={onToggleSttEngine}
-            aria-label={
-              sttEngine === 'vosk'
-                ? 'Escuta offline (Vosk) ativa. Clique para usar o reconhecimento do navegador.'
-                : 'Escuta pelo navegador ativa. Clique para usar o Vosk offline.'
-            }
-            title={
-              sttEngine === 'vosk'
-                ? 'Escuta: Vosk offline · clique para alternar'
-                : 'Escuta: Navegador (Web Speech) · clique para alternar'
-            }
-            style={{
-              height: `${controlHeight}px`,
-              ...(sttEngine === 'vosk'
-                ? {
-                    backgroundColor: 'var(--vn-accent-soft)',
-                    color: 'var(--vn-accent)',
-                  }
-                : undefined),
-            }}
-            className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[12px] font-medium transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              sttEngine === 'vosk'
-                ? ''
-                : 'bg-transparent text-[var(--vn-muted)] hover:bg-[var(--vn-surface-alt)] hover:text-[var(--vn-text)]'
-            }`}
-          >
-            {isVoskLoading && sttEngine === 'vosk' ? (
-              <LoaderIcon className="h-4 w-4 shrink-0 animate-spin" />
-            ) : sttEngine === 'vosk' ? (
-              <OfflineMicIcon className="h-4 w-4 shrink-0" />
-            ) : (
-              <MicIcon className="h-4 w-4 shrink-0" />
-            )}
-            <span className="hidden sm:inline">
-              {sttEngine === 'vosk' ? 'Vosk' : 'Web'}
-            </span>
-          </button>
           <button
             type="button"
             data-tts-toggle="true"

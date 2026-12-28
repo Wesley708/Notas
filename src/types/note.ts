@@ -2,8 +2,6 @@ export type SpeechLanguage = 'pt-BR' | 'en-US' | 'es-ES';
 
 export type TtsEngine = 'browser' | 'piper';
 
-export type SttEngine = 'browser' | 'vosk';
-
 export type FontFamilyId =
   | 'poppins'
   | 'inter'
@@ -124,7 +122,6 @@ export interface VozNotaSettings {
   soundFeedback: boolean;
   speechRate: number;
   ttsEngine: TtsEngine;
-  sttEngine: SttEngine;
   wakeWordEnabled: boolean;
   wakeWordPhrase: string;
   appearance: AppearanceSettings;
@@ -189,7 +186,6 @@ export const DEFAULT_SETTINGS: VozNotaSettings = {
   soundFeedback: true,
   speechRate: 1,
   ttsEngine: 'piper',
-  sttEngine: 'vosk',
   wakeWordEnabled: true,
   wakeWordPhrase: 'nova nota',
   appearance: DEFAULT_APPEARANCE,
