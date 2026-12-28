@@ -18,9 +18,15 @@ import {
   buildSpeechDocument,
   getWordForCharIndex,
   getWordForProgress,
+  getWordForVoicedProgress,
   SpeechChunk,
   SpeechDocument,
 } from '../utils/speechChunks';
+import {
+  PreparedPiperAudio,
+  preparePiperWav,
+  sampleVoicedProgress,
+} from '../utils/wavAudio';
 
 interface UseSpeechSynthesisOptions {
   language: SpeechLanguage;
@@ -34,10 +40,16 @@ export interface PiperDownloadProgress {
   percent: number;
 }
 
-const MAX_BROWSER_CHUNK_LENGTH = 160;
-const MAX_PIPER_CHUNK_LENGTH = 200;
+const MAX_BROWSER_CHUNK_LENGTH_DESKTOP = 320;
+const MAX_BROWSER_CHUNK_LENGTH_MOBILE = 260;
+const MAX_PIPER_CHUNK_LENGTH_DESKTOP = 340;
+const MAX_PIPER_CHUNK_LENGTH_MOBILE = 260;
+const PIPER_PREFETCH_AHEAD = 2;
+const PARAGRAPH_BREATH_MS = 150;
 const DESKTOP_KEEPALIVE_MS = 10000;
-const ESTIMATED_CHARS_PER_SEC = 13.8;
+const ESTIMATED_CHARS_PER_SEC = 15.0;
+/** Pequeno avanço perceptual (~38ms) para compensar latência do buffer de saída de áudio/Bluetooth */
+const PERCEPTUAL_LEAD_SEC = 0.038;
 const SILENT_WAV_DATA_URI =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
@@ -52,6 +64,42 @@ function isMobileSpeechDevice(): boolean {
   return navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua);
 }
 
+function getMaxChunkLength(engine: TtsEngine): number {
+  const mobile = isMobileSpeechDevice();
+  if (engine === 'piper') {
+    return mobile ? MAX_PIPER_CHUNK_LENGTH_MOBILE : MAX_PIPER_CHUNK_LENGTH_DESKTOP;
+  }
+  return mobile ? MAX_BROWSER_CHUNK_LENGTH_MOBILE : MAX_BROWSER_CHUNK_LENGTH_DESKTOP;
+}
+
+function scoreBrowserVoice(voice: SpeechSynthesisVoice): number {
+  const name = voice.name.toLowerCase();
+  let score = 0;
+  // Prioriza vozes neurais/naturais de alta expressividade sobre vozes locais robóticas
+  if (/natural|neural|online|premium|enhanced|wavenet|studio/.test(name)) {
+    score += 100;
+  }
+  if (/google/.test(name)) {
+    score += 65;
+  }
+  if (/luciana|fernanda|francisca|antonio|thalita|maria|raquel|joana|yara/.test(name)) {
+    score += 40;
+  }
+  if (/microsoft/.test(name)) {
+    score += 20;
+  }
+  if (/espeak|mbrola|compact/.test(name)) {
+    score -= 50;
+  }
+  if (voice.default) {
+    score += 10;
+  }
+  if (!voice.localService) {
+    score += 8;
+  }
+  return score;
+}
+
 function pickBestVoice(
   voices: SpeechSynthesisVoice[],
   language: SpeechLanguage,
@@ -64,15 +112,16 @@ function pickBestVoice(
   const baseLang = target.split('-')[0];
   const normalizeLang = (lang: string) => lang.replace(/_/g, '-').toLowerCase();
 
+  const pickHighest = (list: SpeechSynthesisVoice[]) =>
+    list
+      .slice()
+      .sort((a, b) => scoreBrowserVoice(b) - scoreBrowserVoice(a))[0];
+
   const exactMatches = voices.filter(
     (voice) => normalizeLang(voice.lang) === target,
   );
   if (exactMatches.length > 0) {
-    return (
-      exactMatches.find((voice) => voice.default) ??
-      exactMatches.find((voice) => voice.localService) ??
-      exactMatches[0]
-    );
+    return pickHighest(exactMatches);
   }
 
   const prefixMatches = voices.filter((voice) => {
@@ -80,11 +129,7 @@ function pickBestVoice(
     return normalized.startsWith(`${baseLang}-`) || normalized === baseLang;
   });
   if (prefixMatches.length > 0) {
-    return (
-      prefixMatches.find((voice) => voice.default) ??
-      prefixMatches.find((voice) => voice.localService) ??
-      prefixMatches[0]
-    );
+    return pickHighest(prefixMatches);
   }
 
   return undefined;
@@ -138,14 +183,26 @@ export function useSpeechSynthesis({
 
   const activeUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioPoolRef = useRef<[HTMLAudioElement | null, HTMLAudioElement | null]>([
+    null,
+    null,
+  ]);
+  const audioSlotUrlsRef = useRef<[string | null, string | null]>([null, null]);
+  const preloadedSlotRef = useRef<{
+    slot: 0 | 1;
+    blob: Blob;
+    objectUrl: string;
+  } | null>(null);
+  const activeSlotRef = useRef<0 | 1>(0);
   const activeObjectUrlRef = useRef<string | null>(null);
   const activeAudioDoneRef = useRef<(() => void) | null>(null);
   const pauseGateRef = useRef<(() => void) | null>(null);
   const sessionIdRef = useRef(0);
   const startTimerRef = useRef<number | null>(null);
   const handoffRetryTimerRef = useRef<number | null>(null);
+  const breathTimerRef = useRef<number | null>(null);
   const keepAliveTimerRef = useRef<number | null>(null);
-  const wordTrackTimerRef = useRef<number | null>(null);
+  const wordTrackRafRef = useRef<number | null>(null);
 
   const speakingNoteIdRef = useRef<string | null>(null);
   const activeRawTextRef = useRef<string>('');
@@ -197,9 +254,9 @@ export function useSpeechSynthesis({
   }, [refreshStoredPiperVoices]);
 
   const clearWordTracker = useCallback(() => {
-    if (wordTrackTimerRef.current !== null) {
-      window.clearInterval(wordTrackTimerRef.current);
-      wordTrackTimerRef.current = null;
+    if (wordTrackRafRef.current !== null) {
+      window.cancelAnimationFrame(wordTrackRafRef.current);
+      wordTrackRafRef.current = null;
     }
   }, []);
 
@@ -211,6 +268,10 @@ export function useSpeechSynthesis({
     if (handoffRetryTimerRef.current !== null) {
       window.clearTimeout(handoffRetryTimerRef.current);
       handoffRetryTimerRef.current = null;
+    }
+    if (breathTimerRef.current !== null) {
+      window.clearTimeout(breathTimerRef.current);
+      breathTimerRef.current = null;
     }
     if (keepAliveTimerRef.current !== null) {
       window.clearInterval(keepAliveTimerRef.current);
@@ -262,68 +323,124 @@ export function useSpeechSynthesis({
     fn?.();
   }, []);
 
-  const cleanupAudioPlayback = useCallback(() => {
-    releasePauseGate();
-    const audio = audioRef.current;
-    if (audio) {
-      audio.onended = null;
-      audio.onerror = null;
+  const ensureAudioPool = useCallback((): [HTMLAudioElement, HTMLAudioElement] | null => {
+    if (typeof Audio === 'undefined') {
+      return null;
+    }
+    for (const slot of [0, 1] as const) {
+      if (!audioPoolRef.current[slot]) {
+        const el = new Audio();
+        el.preload = 'auto';
+        if ('preservesPitch' in el) {
+          el.preservesPitch = true;
+        }
+        audioPoolRef.current[slot] = el;
+      }
+    }
+    return [audioPoolRef.current[0]!, audioPoolRef.current[1]!];
+  }, []);
+
+  const resetAudioSlot = useCallback((slot: 0 | 1) => {
+    const el = audioPoolRef.current[slot];
+    if (el) {
+      el.onended = null;
+      el.onerror = null;
       try {
-        audio.pause();
+        el.pause();
       } catch {
         // Ignora erro ao pausar
       }
-      audio.removeAttribute('src');
+      el.removeAttribute('src');
       try {
-        audio.load();
+        el.load();
       } catch {
         // Ignora erro ao resetar
       }
     }
-    if (activeObjectUrlRef.current) {
-      URL.revokeObjectURL(activeObjectUrlRef.current);
-      activeObjectUrlRef.current = null;
+    const url = audioSlotUrlsRef.current[slot];
+    if (url) {
+      URL.revokeObjectURL(url);
+      audioSlotUrlsRef.current[slot] = null;
     }
+    if (preloadedSlotRef.current?.slot === slot) {
+      preloadedSlotRef.current = null;
+    }
+  }, []);
+
+  const preloadNextAudioBlob = useCallback(
+    (blob: Blob) => {
+      const pool = ensureAudioPool();
+      if (!pool) {
+        return;
+      }
+      const nextSlot: 0 | 1 = activeSlotRef.current === 0 ? 1 : 0;
+      if (preloadedSlotRef.current?.blob === blob && preloadedSlotRef.current.slot === nextSlot) {
+        return;
+      }
+      resetAudioSlot(nextSlot);
+      const nextAudio = pool[nextSlot];
+      const objectUrl = URL.createObjectURL(blob);
+      audioSlotUrlsRef.current[nextSlot] = objectUrl;
+      preloadedSlotRef.current = { slot: nextSlot, blob, objectUrl };
+      nextAudio.muted = false;
+      nextAudio.volume = 1;
+      nextAudio.playbackRate = rateRef.current;
+      if ('preservesPitch' in nextAudio) {
+        nextAudio.preservesPitch = true;
+      }
+      nextAudio.src = objectUrl;
+      try {
+        nextAudio.load();
+      } catch {
+        // Ignora erro de pré-carregamento
+      }
+    },
+    [ensureAudioPool, resetAudioSlot],
+  );
+
+  const cleanupAudioPlayback = useCallback(() => {
+    releasePauseGate();
+    resetAudioSlot(0);
+    resetAudioSlot(1);
+    preloadedSlotRef.current = null;
+    activeObjectUrlRef.current = null;
     const resolvePending = activeAudioDoneRef.current;
     activeAudioDoneRef.current = null;
     resolvePending?.();
-  }, [releasePauseGate]);
+  }, [releasePauseGate, resetAudioSlot]);
 
   const unlockAudioElement = useCallback(() => {
-    if (typeof Audio === 'undefined') {
+    const pool = ensureAudioPool();
+    if (!pool) {
       return null;
     }
-    let audio = audioRef.current;
-    if (!audio) {
-      audio = new Audio();
-      audio.preload = 'auto';
-      audioRef.current = audio;
-    }
-    try {
-      audio.muted = true;
-      audio.src = SILENT_WAV_DATA_URI;
-      const playPromise = audio.play();
-      if (playPromise && typeof playPromise.then === 'function') {
-        void playPromise
-          .then(() => {
-            if (audio && audio.src === SILENT_WAV_DATA_URI) {
-              audio.pause();
+    // Desbloqueia os dois elementos ping-pong no gesto síncrono do usuário (essencial no celular)
+    for (const audio of pool) {
+      try {
+        audio.muted = true;
+        audio.src = SILENT_WAV_DATA_URI;
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          void playPromise
+            .then(() => {
+              if (audio.src === SILENT_WAV_DATA_URI) {
+                audio.pause();
+                audio.muted = false;
+              }
+            })
+            .catch(() => {
               audio.muted = false;
-            }
-          })
-          .catch(() => {
-            if (audio) {
-              audio.muted = false;
-            }
-          });
-      } else {
+            });
+        } else {
+          audio.muted = false;
+        }
+      } catch {
         audio.muted = false;
       }
-    } catch {
-      audio.muted = false;
     }
-    return audio;
-  }, []);
+    audioRef.current = pool[activeSlotRef.current];
+    return audioRef.current;
+  }, [ensureAudioPool]);
 
   useEffect(() => {
     if (!isBrowserSupported) {
@@ -356,9 +473,9 @@ export function useSpeechSynthesis({
     resetPlaybackState();
   }, [cleanupAudioPlayback, clearTimers, isBrowserSupported, resetPlaybackState]);
 
-  const playWavBlobWithTracking = useCallback(
+  const playPreparedWavWithTracking = useCallback(
     (
-      blob: Blob,
+      prepared: PreparedPiperAudio,
       sessionId: number,
       doc: SpeechDocument,
       chunk: SpeechChunk,
@@ -370,26 +487,54 @@ export function useSpeechSynthesis({
           return;
         }
 
-        const audio = audioRef.current ?? new Audio();
-        audioRef.current = audio;
-        audio.onended = null;
-        audio.onerror = null;
-        clearWordTracker();
-        if (activeObjectUrlRef.current) {
-          URL.revokeObjectURL(activeObjectUrlRef.current);
-          activeObjectUrlRef.current = null;
+        const pool = ensureAudioPool();
+        if (!pool) {
+          resolve();
+          return;
         }
+
         const prevDone = activeAudioDoneRef.current;
         activeAudioDoneRef.current = null;
         prevDone?.();
+        clearWordTracker();
 
         if (sessionIdRef.current !== sessionId) {
           resolve();
           return;
         }
 
-        const objectUrl = URL.createObjectURL(blob);
+        // Usa o slot pré-carregado se já estiver pronto (troca instantânea sem gap!)
+        const preloaded = preloadedSlotRef.current;
+        let slot: 0 | 1;
+        let objectUrl: string;
+        const reusingPreloaded = Boolean(preloaded && preloaded.blob === prepared.blob);
+
+        if (reusingPreloaded && preloaded) {
+          slot = preloaded.slot;
+          objectUrl = preloaded.objectUrl;
+          preloadedSlotRef.current = null;
+        } else {
+          slot = activeSlotRef.current === 0 ? 1 : 0;
+          resetAudioSlot(slot);
+          objectUrl = URL.createObjectURL(prepared.blob);
+          audioSlotUrlsRef.current[slot] = objectUrl;
+        }
+
+        const prevSlot: 0 | 1 = slot === 0 ? 1 : 0;
+        const audio = pool[slot];
+        activeSlotRef.current = slot;
+        audioRef.current = audio;
         activeObjectUrlRef.current = objectUrl;
+
+        // Limpa o slot anterior sem interromper o novo
+        const prevEl = pool[prevSlot];
+        prevEl.onended = null;
+        prevEl.onerror = null;
+        try {
+          prevEl.pause();
+        } catch {
+          // Ignora erro
+        }
 
         const firstWord = chunk.words[0];
         if (firstWord) {
@@ -407,8 +552,11 @@ export function useSpeechSynthesis({
           audio.onended = null;
           audio.onerror = null;
           if (activeObjectUrlRef.current === objectUrl) {
-            URL.revokeObjectURL(objectUrl);
             activeObjectUrlRef.current = null;
+          }
+          if (audioSlotUrlsRef.current[slot] === objectUrl) {
+            URL.revokeObjectURL(objectUrl);
+            audioSlotUrlsRef.current[slot] = null;
           }
           if (err) {
             reject(err);
@@ -425,27 +573,51 @@ export function useSpeechSynthesis({
 
         audio.muted = false;
         audio.volume = 1;
-        audio.playbackRate = playbackRateOverride ?? rateRef.current;
+        const currentRate = playbackRateOverride ?? rateRef.current;
+        audio.playbackRate = currentRate;
         if ('preservesPitch' in audio) {
           audio.preservesPitch = true;
         }
-        audio.src = objectUrl;
+        if (!reusingPreloaded) {
+          audio.src = objectUrl;
+        }
 
-        // Acompanha audio.currentTime / audio.duration para destacar cada palavra em tempo real
-        wordTrackTimerRef.current = window.setInterval(() => {
-          if (sessionIdRef.current !== sessionId) {
-            clearWordTracker();
+        // Sincronia quadro a quadro (~60fps) usando energia acústica real do WAV + avanço perceptual
+        const trackFrame = () => {
+          if (sessionIdRef.current !== sessionId || settled) {
             return;
           }
-          if (audio.paused || !Number.isFinite(audio.duration) || audio.duration <= 0) {
-            return;
+          const duration =
+            prepared.durationSec > 0
+              ? prepared.durationSec
+              : Number.isFinite(audio.duration)
+                ? audio.duration
+                : 0;
+          if (!audio.paused && duration > 0) {
+            const leadAdjustedTime =
+              audio.currentTime + PERCEPTUAL_LEAD_SEC * audio.playbackRate;
+            if (prepared.voicedCurve) {
+              const voicedProgress = sampleVoicedProgress(
+                prepared,
+                leadAdjustedTime,
+                duration,
+              );
+              const token = getWordForVoicedProgress(chunk, voicedProgress);
+              if (token) {
+                setActiveWord(doc, token.index, chunk.paragraphIndex);
+              }
+            } else {
+              const progress = Math.min(1, Math.max(0, leadAdjustedTime / duration));
+              const token = getWordForProgress(chunk, progress);
+              if (token) {
+                setActiveWord(doc, token.index, chunk.paragraphIndex);
+              }
+            }
           }
-          const progress = Math.min(1, Math.max(0, audio.currentTime / audio.duration));
-          const token = getWordForProgress(chunk, progress);
-          if (token) {
-            setActiveWord(doc, token.index, chunk.paragraphIndex);
-          }
-        }, 45);
+          wordTrackRafRef.current = window.requestAnimationFrame(trackFrame);
+        };
+
+        wordTrackRafRef.current = window.requestAnimationFrame(trackFrame);
 
         const playPromise = audio.play();
         if (playPromise && typeof playPromise.catch === 'function') {
@@ -463,7 +635,7 @@ export function useSpeechSynthesis({
         }
       });
     },
-    [clearWordTracker, setActiveWord],
+    [clearWordTracker, ensureAudioPool, resetAudioSlot, setActiveWord],
   );
 
   const speakWithBrowser = useCallback(
@@ -486,7 +658,7 @@ export function useSpeechSynthesis({
 
       const doc =
         options?.existingDoc ??
-        buildSpeechDocument(rawText, MAX_BROWSER_CHUNK_LENGTH);
+        buildSpeechDocument(rawText, getMaxChunkLength('browser'));
       if (doc.chunks.length === 0) {
         onNoticeRef.current?.(
           'Esta nota não possui texto para ler em voz alta.',
@@ -612,36 +784,36 @@ export function useSpeechSynthesis({
 
         let chunkStarted = false;
         let sawBoundary = false;
-        let startedAtMs = Date.now();
+        let startedAtMs = performance.now();
         const estimatedMs = Math.max(
-          350,
-          (chunk.text.length / (ESTIMATED_CHARS_PER_SEC * Math.max(0.5, rateRef.current))) *
+          320,
+          (chunk.text.length /
+            (ESTIMATED_CHARS_PER_SEC * Math.max(0.5, rateRef.current))) *
             1000,
         );
 
         const startFallbackWordTimer = () => {
           clearWordTracker();
-          startedAtMs = Date.now();
-          wordTrackTimerRef.current = window.setInterval(() => {
+          startedAtMs = performance.now();
+          const tick = () => {
             if (
               sessionIdRef.current !== sessionId ||
               activeUtteranceRef.current !== utterance ||
-              isPausedRef.current
+              isPausedRef.current ||
+              sawBoundary
             ) {
-              clearWordTracker();
               return;
             }
-            if (sawBoundary) {
-              clearWordTracker();
-              return;
-            }
-            const elapsed = Date.now() - startedAtMs;
-            const progress = Math.min(0.99, Math.max(0, elapsed / estimatedMs));
+            const elapsedMs =
+              performance.now() - startedAtMs + PERCEPTUAL_LEAD_SEC * 1000;
+            const progress = Math.min(0.99, Math.max(0, elapsedMs / estimatedMs));
             const token = getWordForProgress(chunk, progress);
             if (token) {
               setActiveWord(doc, token.index, chunk.paragraphIndex);
             }
-          }, 60);
+            wordTrackRafRef.current = window.requestAnimationFrame(tick);
+          };
+          wordTrackRafRef.current = window.requestAnimationFrame(tick);
         };
 
         utterance.onboundary = (event: SpeechSynthesisEvent) => {
@@ -802,7 +974,7 @@ export function useSpeechSynthesis({
 
       const doc =
         options?.existingDoc ??
-        buildSpeechDocument(rawText, MAX_PIPER_CHUNK_LENGTH);
+        buildSpeechDocument(rawText, getMaxChunkLength('piper'));
       if (doc.chunks.length === 0) {
         onNoticeRef.current?.(
           'Esta nota não possui texto para ler em voz alta.',
@@ -884,16 +1056,47 @@ export function useSpeechSynthesis({
         }
       };
 
+      const waitParagraphBreath = async (ms: number) => {
+        if (ms <= 0 || sessionIdRef.current !== sessionId) {
+          return;
+        }
+        await new Promise<void>((resolve) => {
+          breathTimerRef.current = window.setTimeout(() => {
+            breathTimerRef.current = null;
+            resolve();
+          }, ms);
+        });
+      };
+
       try {
-        let nextChunkPromise: Promise<Blob | null> | null =
-          synthesizePiperChunk(voiceInfo.voiceId, queue[0].text, handleProgress);
+        const preparedPromises = new Map<number, Promise<PreparedPiperAudio | null>>();
+
+        const enqueueChunk = (idx: number) => {
+          if (idx >= queue.length || preparedPromises.has(idx)) {
+            return;
+          }
+          const task = synthesizePiperChunk(
+            voiceInfo.voiceId,
+            queue[idx].text,
+            handleProgress,
+          ).then((blob) => (blob ? preparePiperWav(blob) : null));
+          preparedPromises.set(idx, task);
+        };
+
+        // Enfileira o primeiro lote de trechos à frente para leitura contínua sem travadas
+        for (let ahead = 0; ahead <= PIPER_PREFETCH_AHEAD; ahead += 1) {
+          enqueueChunk(ahead);
+        }
 
         for (let i = 0; i < queue.length; i += 1) {
           if (sessionIdRef.current !== sessionId) {
             return;
           }
 
-          const wavBlob = await nextChunkPromise;
+          const currentPromise = preparedPromises.get(i);
+          const prepared = currentPromise ? await currentPromise : null;
+          preparedPromises.delete(i);
+
           if (sessionIdRef.current !== sessionId) {
             return;
           }
@@ -906,17 +1109,12 @@ export function useSpeechSynthesis({
             }
           }
 
-          if (i + 1 < queue.length) {
-            nextChunkPromise = synthesizePiperChunk(
-              voiceInfo.voiceId,
-              queue[i + 1].text,
-              handleProgress,
-            );
-          } else {
-            nextChunkPromise = null;
+          // Mantém sempre N trechos adiante já sintetizados e sem silêncio morto
+          for (let ahead = 1; ahead <= PIPER_PREFETCH_AHEAD; ahead += 1) {
+            enqueueChunk(i + ahead);
           }
 
-          if (!wavBlob) {
+          if (!prepared) {
             continue;
           }
 
@@ -925,7 +1123,48 @@ export function useSpeechSynthesis({
             return;
           }
 
-          await playWavBlobWithTracking(wavBlob, sessionId, doc, queue[i]);
+          let isPlayingCurrent = true;
+          const playPromise = playPreparedWavWithTracking(
+            prepared,
+            sessionId,
+            doc,
+            queue[i],
+          );
+
+          // Agora que activeSlotRef já aponta para o trecho atual, pré-carrega o próximo no slot livre
+          const nextTask = preparedPromises.get(i + 1);
+          if (nextTask) {
+            void nextTask
+              .then((nextPrepared) => {
+                if (
+                  isPlayingCurrent &&
+                  nextPrepared &&
+                  sessionIdRef.current === sessionId &&
+                  !isPausedRef.current
+                ) {
+                  preloadNextAudioBlob(nextPrepared.blob);
+                }
+              })
+              .catch(() => {
+                // Erro será tratado quando a vez desse trecho chegar
+              });
+          }
+
+          try {
+            await playPromise;
+          } finally {
+            isPlayingCurrent = false;
+          }
+
+          if (sessionIdRef.current !== sessionId) {
+            return;
+          }
+
+          // Pausa breve e natural apenas quando muda de parágrafo
+          const nextChunk = queue[i + 1];
+          if (nextChunk && nextChunk.paragraphIndex !== queue[i].paragraphIndex) {
+            await waitParagraphBreath(PARAGRAPH_BREATH_MS);
+          }
         }
       } catch (err) {
         if (sessionIdRef.current !== sessionId) {
@@ -950,7 +1189,8 @@ export function useSpeechSynthesis({
       isBrowserSupported,
       isPiperCapable,
       language,
-      playWavBlobWithTracking,
+      playPreparedWavWithTracking,
+      preloadNextAudioBlob,
       refreshStoredPiperVoices,
       releasePauseGate,
       resetPlaybackState,
@@ -1090,11 +1330,7 @@ export function useSpeechSynthesis({
       const existingDoc =
         sameNote && activeDocRef.current ? activeDocRef.current : undefined;
       const doc =
-        existingDoc ??
-        buildSpeechDocument(
-          rawText,
-          engine === 'piper' ? MAX_PIPER_CHUNK_LENGTH : MAX_BROWSER_CHUNK_LENGTH,
-        );
+        existingDoc ?? buildSpeechDocument(rawText, getMaxChunkLength(engine));
       const targetWord = doc.allWords.find(
         (word) => word.index >= wordIndex && word.speakable.length > 0,
       );

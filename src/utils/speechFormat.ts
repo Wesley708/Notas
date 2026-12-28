@@ -259,6 +259,92 @@ function stripAccentsLower(text: string): string {
     .replace(/[\u0300-\u036f]/g, '');
 }
 
+const SWITCH_TAB_PATTERNS: Record<SpeechLanguage, RegExp> = {
+  'pt-BR':
+    /(?:^|\s+)(?:trocar|troca|mudar|muda|ir|vai|abrir|abre|passar|passa|voltar|volta)\s+(?:para\s+|pra\s+)?(?:a\s+|o\s+)?(?:guia|aba|pasta)\s+(.+?)[\s.,!?;:]*$/i,
+  'en-US':
+    /(?:^|\s+)(?:switch|change|go|open|move)\s+(?:to\s+)?(?:the\s+)?(?:tab|folder)\s+(.+?)[\s.,!?;:]*$/i,
+  'es-ES':
+    /(?:^|\s+)(?:cambiar|cambia|ir|ve|abrir|abre|pasar|pasa|volver|vuelve)\s+(?:a\s+|para\s+)?(?:la\s+)?(?:pestaña|pestana|guía|guia|carpeta)\s+(.+?)[\s.,!?;:]*$/i,
+};
+
+export function extractSwitchTabCommand(
+  rawText: string,
+  language: SpeechLanguage,
+): { targetName: string; cleanedText: string } | null {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const pattern = SWITCH_TAB_PATTERNS[language] ?? SWITCH_TAB_PATTERNS['pt-BR'];
+  const match = pattern.exec(trimmed);
+  if (!match || !match[1]) {
+    return null;
+  }
+
+  const targetName = match[1]
+    .replace(/^["'“”‘’]+|["'“”‘’.,!?;:]+$/g, '')
+    .trim();
+  if (!targetName) {
+    return null;
+  }
+
+  const cleanedText = trimmed
+    .slice(0, match.index)
+    .replace(/[\s,;:]+$/, '')
+    .trim();
+
+  return { targetName, cleanedText };
+}
+
+function normalizeVoiceTabLabel(text: string): string {
+  return stripAccentsLower(text)
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function findTabMatchByVoiceName<T extends { id: string; name: string }>(
+  rawTargetName: string,
+  tabs: T[],
+): T | null {
+  const target = normalizeVoiceTabLabel(rawTargetName)
+    .replace(/^(?:a|o|da|do|de|the|la|el)\s+/, '')
+    .trim();
+  if (!target || tabs.length === 0) {
+    return null;
+  }
+
+  const normalizedTabs = tabs.map((tab) => ({
+    tab,
+    norm: normalizeVoiceTabLabel(tab.name),
+  }));
+
+  // 1. Correspondência exata
+  const exact = normalizedTabs.find((entry) => entry.norm === target);
+  if (exact) {
+    return exact.tab;
+  }
+
+  // 2. Começa com o nome falado
+  const startsWithMatches = normalizedTabs.filter(
+    (entry) => entry.norm.startsWith(target) || target.startsWith(entry.norm),
+  );
+  if (startsWithMatches.length > 0) {
+    return startsWithMatches.sort((a, b) => a.norm.length - b.norm.length)[0].tab;
+  }
+
+  // 3. Contém o termo falado (ou vice-versa)
+  const partialMatches = normalizedTabs.filter(
+    (entry) => entry.norm.includes(target) || target.includes(entry.norm),
+  );
+  if (partialMatches.length > 0) {
+    return partialMatches.sort((a, b) => a.norm.length - b.norm.length)[0].tab;
+  }
+
+  return null;
+}
+
 function escapeRegexLiteral(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

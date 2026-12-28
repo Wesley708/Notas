@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SpeechLanguage } from '../types/note';
 import {
+  extractSwitchTabCommand,
   extractVoiceEndCommand,
   extractWakeWordTrigger,
   formatSpeechText,
@@ -166,6 +167,12 @@ export interface UseSpeechRecognitionOptions {
   ) => void;
   onWakeWordTriggered?: () => void;
   onStandbyDeleteCommand?: () => void;
+  onSwitchTabCommand?: (
+    targetName: string,
+    textBeforeCommand: string,
+    durationSec: number,
+    fromStandby: boolean,
+  ) => void;
 }
 
 export interface UseSpeechRecognitionReturn {
@@ -223,6 +230,7 @@ export function useSpeechRecognition({
   onVoiceCommand,
   onWakeWordTriggered,
   onStandbyDeleteCommand,
+  onSwitchTabCommand,
 }: UseSpeechRecognitionOptions): UseSpeechRecognitionReturn {
   const [isSupported] = useState<boolean>(
     () => getSpeechRecognitionCtor() !== null,
@@ -272,6 +280,7 @@ export function useSpeechRecognition({
   const onVoiceCommandRef = useRef(onVoiceCommand);
   const onWakeWordTriggeredRef = useRef(onWakeWordTriggered);
   const onStandbyDeleteCommandRef = useRef(onStandbyDeleteCommand);
+  const onSwitchTabCommandRef = useRef(onSwitchTabCommand);
 
   useEffect(() => {
     onNoticeRef.current = onNotice;
@@ -288,6 +297,10 @@ export function useSpeechRecognition({
   useEffect(() => {
     onStandbyDeleteCommandRef.current = onStandbyDeleteCommand;
   }, [onStandbyDeleteCommand]);
+
+  useEffect(() => {
+    onSwitchTabCommandRef.current = onSwitchTabCommand;
+  }, [onSwitchTabCommand]);
 
   useEffect(() => {
     wakeWordPhraseRef.current = wakeWordPhrase.trim() || 'nova nota';
@@ -562,6 +575,18 @@ export function useSpeechRecognition({
           }
 
           if (result.isFinal) {
+            if (onSwitchTabCommandRef.current) {
+              const tabCmd = extractSwitchTabCommand(
+                transcript,
+                languageRef.current,
+              );
+              if (tabCmd) {
+                lastStandbyFinalRef.current = '';
+                standbyConsumedIndexRef.current = i + 1;
+                onSwitchTabCommandRef.current(tabCmd.targetName, '', 0, true);
+                continue;
+              }
+            }
             if (onStandbyDeleteCommandRef.current) {
               const standbyCmd = extractVoiceEndCommand(
                 transcript,
@@ -638,32 +663,63 @@ export function useSpeechRecognition({
         const orderedFinal = mergeFinalSegments(orderedSegments, isAndroid);
         sessionFinalRef.current = orderedFinal;
 
-        if (onVoiceCommandRef.current) {
+        if (onVoiceCommandRef.current || onSwitchTabCommandRef.current) {
           const combinedRaw = joinSpeechSegments(
             committedRef.current,
             orderedFinal,
           );
-          const { command, cleanedText } = extractVoiceEndCommand(
-            combinedRaw,
-            languageRef.current,
-          );
-          if (command) {
-            let totalMs = accumulatedMsRef.current;
-            if (activeSegmentStartRef.current !== null) {
-              totalMs += Date.now() - activeSegmentStartRef.current;
-            }
-            const formatted = formatSpeechText(
-              cleanedText,
+          if (onVoiceCommandRef.current) {
+            const { command, cleanedText } = extractVoiceEndCommand(
+              combinedRaw,
               languageRef.current,
             );
-            const durationSec = formatted
-              ? Math.max(1, Math.round(totalMs / 1000))
-              : 0;
-            blockActiveResultsRef.current = true;
-            stopInternal(true);
-            resetBuffers();
-            onVoiceCommandRef.current(command, formatted, durationSec);
-            return;
+            if (command) {
+              let totalMs = accumulatedMsRef.current;
+              if (activeSegmentStartRef.current !== null) {
+                totalMs += Date.now() - activeSegmentStartRef.current;
+              }
+              const formatted = formatSpeechText(
+                cleanedText,
+                languageRef.current,
+              );
+              const durationSec = formatted
+                ? Math.max(1, Math.round(totalMs / 1000))
+                : 0;
+              blockActiveResultsRef.current = true;
+              stopInternal(true);
+              resetBuffers();
+              onVoiceCommandRef.current(command, formatted, durationSec);
+              return;
+            }
+          }
+          if (onSwitchTabCommandRef.current) {
+            const tabCmd = extractSwitchTabCommand(
+              combinedRaw,
+              languageRef.current,
+            );
+            if (tabCmd) {
+              let totalMs = accumulatedMsRef.current;
+              if (activeSegmentStartRef.current !== null) {
+                totalMs += Date.now() - activeSegmentStartRef.current;
+              }
+              const formatted = formatSpeechText(
+                tabCmd.cleanedText,
+                languageRef.current,
+              );
+              const durationSec = formatted
+                ? Math.max(1, Math.round(totalMs / 1000))
+                : 0;
+              blockActiveResultsRef.current = true;
+              stopInternal(true);
+              resetBuffers();
+              onSwitchTabCommandRef.current(
+                tabCmd.targetName,
+                formatted,
+                durationSec,
+                false,
+              );
+              return;
+            }
           }
         }
       }

@@ -16,8 +16,10 @@ export interface SpeechWordToken {
   raw: string;
   /** Texto limpo falado (vazio para marcações puras como ###, ---, emojis) */
   speakable: string;
-  /** Peso relativo estimado de duração para sincronia de marca-texto */
+  /** Peso relativo estimado de duração total (inclui pausas de pontuação) */
   weight: number;
+  /** Peso puramente falado (sem pausas de vírgula/ponto), usado com a curva acústica do WAV */
+  voicedWeight: number;
 }
 
 export interface SpeechChunk {
@@ -30,8 +32,10 @@ export interface SpeechChunk {
   words: SpeechWordToken[];
   /** Offsets [start, end] de cada palavra dentro de `text` (para utterance.onboundary) */
   spokenRanges: Array<{ start: number; end: number }>;
-  /** Progresso acumulado normalizado [0..1] ao final de cada palavra em `words` */
+  /** Progresso acumulado normalizado [0..1] ao final de cada palavra (inclui pausas) */
   cumulativeWeights: number[];
+  /** Progresso acumulado normalizado [0..1] apenas da fala ativa (para sincronia com energia WAV) */
+  cumulativeVoicedWeights: number[];
 }
 
 export interface SpeechDocument {
@@ -44,32 +48,60 @@ export interface SpeechDocument {
   totalParagraphs: number;
 }
 
-function estimateWordWeight(spoken: string, raw: string): number {
+function estimateVoicedWeight(spoken: string): number {
   const letters = spoken.replace(/[^0-9A-Za-zÀ-ÿ]/g, '');
-  let base = Math.max(2, letters.length);
-  // Números costumam levar mais tempo para pronunciar do que a quantidade de dígitos
+  let base = Math.max(1.5, letters.length);
+  // Números costumam ter mais sílabas do que a quantidade de dígitos
   if (/^\d+([.,]\d+)?$/.test(letters)) {
-    base = Math.max(base, letters.length * 2.2);
+    base = Math.max(base, letters.length * 2.1);
   }
-  const trailing = raw.trimEnd();
+  return base;
+}
+
+function estimateWordWeight(spoken: string, raw: string): number {
+  let base = estimateVoicedWeight(spoken);
+  const trailing = raw.trimEnd().replace(/[)"'»”]+$/g, '');
   const lastChar = trailing[trailing.length - 1] ?? '';
   if (lastChar === '.' || lastChar === '!' || lastChar === '?' || lastChar === '…') {
-    base += 5.5;
+    base += 5.2;
   } else if (lastChar === ';' || lastChar === ':') {
-    base += 4;
+    base += 3.6;
   } else if (lastChar === ',' || lastChar === '—' || lastChar === '–') {
-    base += 2.8;
+    base += 2.6;
   }
   return base;
 }
 
 function cleanSingleWord(rawWord: string): string {
-  const cleaned = cleanLineForSpeech(rawWord);
+  // Ignora marcadores puros de lista/título/checkbox/separador antes de limpar
+  if (/^(?:#{1,6}|[-*_=~•·+]+|\[\s*[xX ]?\s*\])$/.test(rawWord)) {
+    return '';
+  }
+
+  // Preserva pontuação natural de prosódia (vírgula, ponto, dois-pontos, ponto e vírgula, etc.)
+  // que cleanLineForSpeech removeria ao ser chamada em uma única palavra isolada.
+  const trailingMatch = rawWord.match(/([,.;:!?…]+)[*_~`"'»”)\]]*$/);
+  const trailingPunct = trailingMatch ? trailingMatch[1] : '';
+  const hasLeadingDash = /^[—–]+$/.test(rawWord);
+  if (hasLeadingDash) {
+    return '';
+  }
+
+  let cleaned = cleanLineForSpeech(rawWord);
   if (!cleaned) {
     return '';
   }
+
+  // Remove pontuação trailing duplicada ou residual e reaplica a pontuação natural exata
+  cleaned = cleaned.replace(/[—–]+/g, '').replace(/[,.;:!?…]+$/g, '').trim();
   if (!/[0-9A-Za-zÀ-ÿ]/.test(cleaned)) {
     return '';
+  }
+
+  if (trailingPunct) {
+    // Normaliza reticências e evita pontuação repetida exagerada
+    const cleanPunct = trailingPunct.replace(/\.{3,}/g, '…').slice(0, 2);
+    return `${cleaned}${cleanPunct}`;
   }
   return cleaned;
 }
@@ -93,10 +125,16 @@ function buildChunkFromTokens(
   const spokenParts: string[] = [];
   const spokenRanges: Array<{ start: number; end: number }> = [];
   const weights: number[] = [];
+  const voicedWeights: number[] = [];
   let cursor = 0;
 
-  for (const token of tokens) {
-    const piece = token.speakable;
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    let piece = token.speakable;
+    // Evita deixar vírgula solta no final de um trecho isolado quando é o último token sem continuação
+    if (i === tokens.length - 1 && piece.endsWith(',')) {
+      piece = piece.slice(0, -1);
+    }
     if (spokenParts.length > 0) {
       cursor += 1;
     }
@@ -105,6 +143,7 @@ function buildChunkFromTokens(
     cursor += piece.length;
     spokenRanges.push({ start, end: cursor });
     weights.push(token.weight);
+    voicedWeights.push(token.voicedWeight);
   }
 
   const text = spokenParts.join(' ').trim();
@@ -119,6 +158,13 @@ function buildChunkFromTokens(
     return running / totalWeight;
   });
 
+  const totalVoiced = voicedWeights.reduce((acc, w) => acc + w, 0) || 1;
+  let runningVoiced = 0;
+  const cumulativeVoicedWeights = voicedWeights.map((w) => {
+    runningVoiced += w;
+    return runningVoiced / totalVoiced;
+  });
+
   return {
     index: chunkIndex,
     paragraphIndex,
@@ -127,6 +173,7 @@ function buildChunkFromTokens(
     words: tokens,
     spokenRanges,
     cumulativeWeights,
+    cumulativeVoicedWeights,
   };
 }
 
@@ -165,10 +212,11 @@ function splitLineTokensIntoChunks(
     }
 
     if (end < tokens.length) {
-      const minPreferred = start + Math.max(1, Math.floor((end - start) * 0.4));
-      if (lastSentenceEnd >= minPreferred) {
+      const minSentencePreferred = start + Math.max(1, Math.floor((end - start) * 0.35));
+      const minClausePreferred = start + Math.max(1, Math.floor((end - start) * 0.5));
+      if (lastSentenceEnd >= minSentencePreferred) {
         end = lastSentenceEnd + 1;
-      } else if (lastClauseEnd >= minPreferred) {
+      } else if (lastClauseEnd >= minClausePreferred) {
         end = lastClauseEnd + 1;
       }
     }
@@ -245,7 +293,21 @@ export function buildSpeechDocument(
     const pFirstChunk = chunks.length;
     let pFirstWord = -1;
 
-    for (const item of tempLineTokens) {
+    for (let tIdx = 0; tIdx < tempLineTokens.length; tIdx += 1) {
+      const item = tempLineTokens[tIdx];
+      let speakable = item.speakable;
+
+      // Se o próximo token for um travessão isolado ("—", "–"), preserva a pausa natural
+      const nextRaw = tempLineTokens[tIdx + 1]?.raw;
+      if (
+        speakable &&
+        nextRaw &&
+        /^[—–]+$/.test(nextRaw) &&
+        !/[,.;:!?…]$/.test(speakable)
+      ) {
+        speakable = `${speakable},`;
+      }
+
       const token: SpeechWordToken = {
         index: nextGlobalWordIndex,
         lineIndex,
@@ -253,10 +315,9 @@ export function buildSpeechDocument(
         start: item.start,
         end: item.end,
         raw: item.raw,
-        speakable: item.speakable,
-        weight: item.speakable
-          ? estimateWordWeight(item.speakable, item.raw)
-          : 0,
+        speakable,
+        weight: speakable ? estimateWordWeight(speakable, item.raw) : 0,
+        voicedWeight: speakable ? estimateVoicedWeight(speakable) : 0,
       };
       nextGlobalWordIndex += 1;
       wordsByLine[lineIndex].push(token);
@@ -384,6 +445,26 @@ export function getWordForProgress(
   const clamped = Math.min(1, Math.max(0, progress));
   for (let i = 0; i < chunk.cumulativeWeights.length; i += 1) {
     if (clamped <= chunk.cumulativeWeights[i]) {
+      return chunk.words[i];
+    }
+  }
+  return chunk.words[chunk.words.length - 1];
+}
+
+/**
+ * Encontra a palavra ativa comparando a energia vocal acumulada do WAV (`voicedCurve`)
+ * contra o peso puramente falado (`cumulativeVoicedWeights`).
+ */
+export function getWordForVoicedProgress(
+  chunk: SpeechChunk,
+  voicedProgress: number,
+): SpeechWordToken | null {
+  if (chunk.words.length === 0) {
+    return null;
+  }
+  const clamped = Math.min(1, Math.max(0, voicedProgress));
+  for (let i = 0; i < chunk.cumulativeVoicedWeights.length; i += 1) {
+    if (clamped <= chunk.cumulativeVoicedWeights[i]) {
       return chunk.words[i];
     }
   }

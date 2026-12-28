@@ -182,7 +182,7 @@ export function hasSpeakableCharacters(text: string): boolean {
   return /[0-9A-Za-zÀ-ÿ]/.test(text);
 }
 
-const PREDICT_TIMEOUT_MS = 45000;
+const PREDICT_TIMEOUT_MS = 60000;
 
 export async function synthesizePiperChunk(
   voiceId: VoiceId,

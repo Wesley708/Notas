@@ -41,7 +41,10 @@ import {
   parseChecklistLine,
 } from './utils/checklist';
 import { playFeedbackSound } from './utils/sounds';
-import { VoiceEndCommand } from './utils/speechFormat';
+import {
+  findTabMatchByVoiceName,
+  VoiceEndCommand,
+} from './utils/speechFormat';
 import {
   createNoteId,
   extractTags,
@@ -167,6 +170,14 @@ export default function App() {
   );
   const wakeTriggeredHandlerRef = useRef<() => void>(() => undefined);
   const standbyDeleteHandlerRef = useRef<() => void>(() => undefined);
+  const switchTabCommandHandlerRef = useRef<
+    (
+      targetName: string,
+      textBeforeCommand: string,
+      durationSec: number,
+      fromStandby: boolean,
+    ) => void
+  >(() => undefined);
 
   useEffect(() => {
     const handleVisibility = () => {
@@ -200,6 +211,23 @@ export default function App() {
     standbyDeleteHandlerRef.current();
   }, []);
 
+  const handleSwitchTabCommandProxy = useCallback(
+    (
+      targetName: string,
+      textBeforeCommand: string,
+      durationSec: number,
+      fromStandby: boolean,
+    ) => {
+      switchTabCommandHandlerRef.current(
+        targetName,
+        textBeforeCommand,
+        durationSec,
+        fromStandby,
+      );
+    },
+    [],
+  );
+
   const speech = useSpeechRecognition({
     language: store.settings.language,
     wakeWordPhrase: store.settings.wakeWordPhrase,
@@ -207,6 +235,7 @@ export default function App() {
     onVoiceCommand: handleVoiceCommandProxy,
     onWakeWordTriggered: handleWakeWordTriggeredProxy,
     onStandbyDeleteCommand: handleStandbyDeleteProxy,
+    onSwitchTabCommand: handleSwitchTabCommandProxy,
   });
 
   const speechSynth = useSpeechSynthesis({
@@ -391,6 +420,16 @@ export default function App() {
 
     return sortNotes(filtered);
   }, [folderScopedNotes, searchQuery, activeTag]);
+
+  // Numeração estável por guia (preservada mesmo durante busca ou filtro por tag)
+  const noteNumberMap = useMemo(() => {
+    const ordered = sortNotes(folderScopedNotes);
+    const map = new Map<string, number>();
+    ordered.forEach((note, idx) => {
+      map.set(note.id, idx + 1);
+    });
+    return map;
+  }, [folderScopedNotes]);
 
   // Mantém a rolagem no fim da lista (nota mais nova embaixo) ao abrir,
   // trocar de guia ou adicionar uma nova nota.
@@ -1377,6 +1416,84 @@ export default function App() {
   useEffect(() => {
     handleSaveVoiceNoteRef.current = handleSaveVoiceNote;
   }, [handleSaveVoiceNote]);
+
+  // Trata comando de voz "trocar para guia <nome>" (na escuta ativa ou durante gravação)
+  useEffect(() => {
+    switchTabCommandHandlerRef.current = (
+      targetName: string,
+      textBeforeCommand: string,
+      durationSec: number,
+      fromStandby: boolean,
+    ) => {
+      const candidateTabs: Array<{ id: ActiveTabId; name: string }> = [
+        {
+          id: 'principal',
+          name: store.settings.appearance.principalTabName,
+        },
+        ...folders.map((folder) => ({ id: folder.id, name: folder.name })),
+      ];
+
+      const matched = findTabMatchByVoiceName(targetName, candidateTabs);
+      if (!matched) {
+        playFeedbackSound('cancel', store.settings.soundFeedback);
+        showNotice(`Não encontrei a guia "${targetName}".`);
+        return;
+      }
+
+      if (!fromStandby) {
+        const trimmed = textBeforeCommand.trim();
+        if (dictatingNoteId) {
+          const targetId = dictatingNoteId;
+          const baseText = dictationBaseTextRef.current;
+          const merged = joinDictatedText(baseText, trimmed);
+          setDictatingNoteId(null);
+          dictationBaseTextRef.current = '';
+          if (merged) {
+            setStore((prev) => ({
+              ...prev,
+              notes: prev.notes.map((note) =>
+                note.id === targetId
+                  ? { ...note, text: merged, updatedAt: Date.now() }
+                  : note,
+              ),
+            }));
+          }
+        } else if (trimmed || draftImages.length > 0) {
+          const now = Date.now();
+          const newNote: Note = {
+            id: createNoteId(),
+            text: trimmed,
+            createdAt: now,
+            updatedAt: now,
+            pinned: false,
+            durationSec: trimmed ? durationSec || 1 : null,
+            ...(draftImages.length > 0 ? { images: draftImages } : {}),
+            ...(currentCreateFolderId ? { folderId: currentCreateFolderId } : {}),
+          };
+          setStore((prev) => ({
+            ...prev,
+            notes: [newNote, ...prev.notes],
+          }));
+          setIsEditingVoiceDraft(false);
+          setDraftText('');
+          setDraftImages([]);
+        }
+      }
+
+      setActiveTabId(matched.id);
+      setActiveTag(null);
+      playFeedbackSound('start', store.settings.soundFeedback);
+      showNotice(`Guia trocada para "${matched.name}".`);
+    };
+  }, [
+    currentCreateFolderId,
+    dictatingNoteId,
+    draftImages,
+    folders,
+    showNotice,
+    store.settings.appearance.principalTabName,
+    store.settings.soundFeedback,
+  ]);
 
   // Trata comandos de voz "salvar nota" / "próxima nota" / "apagar nota" falados ao final da frase
   useEffect(() => {
@@ -2762,6 +2879,7 @@ export default function App() {
                     <NoteCard
                       key={note.id}
                       note={note}
+                      noteNumber={noteNumberMap.get(note.id)}
                       searchQuery={searchQuery}
                       activeTag={activeTag}
                       folders={folders}

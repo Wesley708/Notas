@@ -52,6 +52,7 @@ const MAX_COLLAPSED_LINES = 10;
 
 interface NoteCardProps {
   note: Note;
+  noteNumber?: number;
   searchQuery: string;
   activeTag: string | null;
   folders?: NoteFolder[];
@@ -141,6 +142,7 @@ async function copyTextSafely(text: string): Promise<boolean> {
 
 export function NoteCard({
   note,
+  noteNumber,
   searchQuery,
   activeTag,
   folders = [],
@@ -879,7 +881,7 @@ export function NoteCard({
               color: 'var(--vn-accent-ink)',
               boxShadow: '0 0 0 1px var(--vn-accent)',
             }}
-            className={`cursor-pointer rounded-[4px] px-[1px] -mx-[1px] transition-opacity duration-100 ${
+            className={`cursor-pointer rounded-[4px] px-[1px] -mx-[1px] ${
               isSpeechPaused ? 'opacity-80' : 'opacity-100'
             }`}
           >
@@ -1055,6 +1057,21 @@ export function NoteCard({
           >
             <GripIcon className="h-3.5 w-3.5" />
           </button>
+
+          {typeof noteNumber === 'number' && (
+            <span
+              aria-label={`Nota número ${noteNumber}`}
+              title={`Nota #${noteNumber}`}
+              style={{
+                backgroundColor: 'var(--vn-accent-soft)',
+                color: 'var(--vn-accent)',
+                fontSize: `${Math.max(10, Math.min(12, appearance.timestampSize - 1))}px`,
+              }}
+              className="inline-flex h-5 shrink-0 items-center rounded-md px-1.5 font-semibold leading-none tabular-nums"
+            >
+              #{noteNumber}
+            </span>
+          )}
 
           {note.pinned && (
             <span
